@@ -1616,6 +1616,7 @@ td.c{text-align:center}
 <div class="rx-nav" id="rx-nav">
   <button class="active" data-rxsec="dia" onclick="rxSec('dia')">Dia a dia</button>
   <button data-rxsec="fluxo" onclick="rxSec('fluxo')">Fluxo de caixa</button>
+  <button data-rxsec="unid" onclick="rxSec('unid')">Unidades</button>
   <button data-rxsec="obra" onclick="rxSec('obra')">Planejamento da obra<span class="fase">fase 2</span></button>
   <button data-rxsec="receb" onclick="rxSec('receb')">Recebíveis e inadimplência<span class="fase">fase 3</span></button>
   <button data-rxsec="estoque" onclick="rxSec('estoque')">Estoque<span class="fase">fase 4</span></button>
@@ -1661,6 +1662,27 @@ td.c{text-align:center}
     <div style="position:relative;height:300px"><canvas id="rx-c-fluxo"></canvas></div></div>
   <div class="rx-box"><h4>Tabela do fluxo</h4><div class="sub">Acumulado = geração de caixa a partir do primeiro mês exibido (o saldo bancário entra quando ligarmos as contas)</div>
     <div class="tw"><table><thead><tr><th>Mês</th><th></th><th style="text-align:right">Entradas</th><th style="text-align:right">Saídas</th><th style="text-align:right">Líquido</th><th style="text-align:right">Acumulado</th><th style="text-align:right">CUB do mês</th></tr></thead><tbody id="rx-t-fluxo"></tbody></table></div></div>
+</div>
+
+<!-- UNIDADES -->
+<div id="rx-sec-unid" style="display:none">
+  <div class="krow">
+    <div class="card no-click"><div class="klbl">Unidades</div><div class="kval" id="rx-u-k-tot">—</div><div class="ksub" id="rx-u-k-tot-s"></div></div>
+    <div class="card green no-click"><div class="klbl">Vendidas</div><div class="kval" id="rx-u-k-vend">—</div><div class="ksub" id="rx-u-k-vend-s"></div></div>
+    <div class="card no-click"><div class="klbl">Disponíveis</div><div class="kval" id="rx-u-k-disp">—</div><div class="ksub" id="rx-u-k-disp-s"></div></div>
+    <div class="card no-click"><div class="klbl">Valor vendido</div><div class="kval" id="rx-u-k-vgv">—</div><div class="ksub">soma dos contratos</div></div>
+    <div class="card no-click"><div class="klbl">A receber em aberto</div><div class="kval" id="rx-u-k-ab">—</div><div class="ksub" id="rx-u-k-ab-s"></div></div>
+    <div class="card red no-click"><div class="klbl">Vencido de clientes</div><div class="kval" id="rx-u-k-venc">—</div><div class="ksub" id="rx-u-k-venc-s"></div></div>
+  </div>
+  <div class="rx-bar">
+    <div class="rx-grp"><span class="rx-lbl">Empreendimento</span><select class="rx-sel" id="rx-u-emp" onchange="rxRender()"></select></div>
+    <div class="rx-grp"><span class="rx-lbl">Situação</span><select class="rx-sel" id="rx-u-sit" onchange="rxRender()"></select></div>
+    <div class="rx-grp"><input class="rx-sel" id="rx-u-busca" placeholder="Buscar unidade, cliente ou código..." style="min-width:240px" oninput="rxRender()"></div>
+    <span class="sec-sub" style="margin-left:auto">Clique numa unidade para abrir a ficha</span>
+  </div>
+  <div class="rx-box" id="rx-u-ficha" style="display:none;scroll-margin-top:70px"></div>
+  <div class="rx-box"><h4>Cadastro de unidades</h4><div class="sub">Vem do Sienge (unidades + contratos de venda). Campos extras e observações você edita na aba cad_unidades da planilha base.</div>
+    <div class="tw"><table><thead><tr><th>Empreendimento</th><th>Unidade</th><th>Código</th><th>Situação</th><th>Cliente</th><th style="text-align:right">Contrato</th><th style="text-align:right">Recebido</th><th style="text-align:right">Em aberto</th><th style="text-align:right">Vencido</th></tr></thead><tbody id="rx-t-unid"></tbody></table></div></div>
 </div>
 
 <!-- PRÓXIMAS FASES -->
@@ -4997,6 +5019,7 @@ function renderCompras() {
 const RX = {
   rows: [], cub: {}, cubMeses: [], cubAtual: null, cubAtualMes: '',
   unidade: 'brl', sec: 'dia', demo: true, loaded: false, charts: {}, atualizadoEm: '',
+  unidades: [], histUnid: [], unidSel: null, extrasUnid: [],
 };
 const RX_MESES = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
 
@@ -5046,6 +5069,7 @@ async function rxLoad() {
       const j = await res.json();
       if (!j.ok) throw new Error(j.erro || 'resposta inválida');
       rxIngest(j.cols, j.parcelas, j.cub);
+      rxIngestUnid(j.unidades, j.histUnidades);
       RX.demo = false; RX.atualizadoEm = j.atualizadoEm || '';
     } catch (e) {
       console.error('[RX]', e);
@@ -5066,7 +5090,7 @@ function rxIngest(cols, parcelas, cub) {
   RX.rows = parcelas.map(r => ({
     t: r[ix.tipo], s: r[ix.status], d: String(r[ix.data] || '').slice(0, 10), venc: String(r[ix.vencimento] || '').slice(0, 10),
     v: +r[ix.valor] || 0, j: +r[ix.juros] || 0, m: +r[ix.multa] || 0, desc: +r[ix.desconto] || 0,
-    emp: r[ix.empresa] || '—', obra: r[ix.obra] || '—', cp: r[ix.contraparte] || '—', doc: r[ix.documento] || '', cat: r[ix.categoria] || '',
+    emp: r[ix.empresa] || '—', obra: r[ix.obra] || '—', cp: r[ix.contraparte] || '—', doc: r[ix.documento] || '', cat: r[ix.categoria] || '', tit: r[ix.titulo] ?? '',
   })).filter(r => r.d);
   RX.cub = {}; RX.cubMeses = []; RX.cubAtual = null; RX.cubAtualMes = '';
   const mesHoje = rxIso(new Date()).slice(0, 7);
@@ -5097,6 +5121,26 @@ function rxDemo() {
   const forn = ['Concreteira Alfa','Aço Beta','Elétrica Gama','Hidráulica Delta','Esquadrias Ômega','Elevadores Sigma','Locadora Kappa','Gesso Lambda','Pinturas Zeta','Impermeab. Theta','Revest. Iota','Terraplenagem Mu'];
   const cols = ['tipo','status','data','vencimento','valor','juros','multa','desconto','empresa','obra','contraparte','documento','titulo','parcela','categoria'];
   const out = []; let tit = 1000;
+  // unidades de exemplo
+  const uCols = ['uid','empreendimento_id','empreendimento','unidade','tipo','andar','area_privativa','situacao','contrato_id','contrato_numero','contrato_data','contrato_valor','contrato_situacao','cliente','cliente_id','titulo_receber','atualizado_em','codigo_zabaleta','observacoes','tags'];
+  const uRows = [], hRows = []; let uid = 1, cli = 1;
+  [['Tower', 15, 4, .85, 900000, 'TW'], ['Office', 10, 4, .6, 420000, 'OF'], ['Milano', 12, 4, .3, 1100000, 'ML']].forEach(([emp, andares, porAndar, pVend, preco, sig], ei) => {
+    for (let a = 1; a <= andares; a++) for (let n = 1; n <= porAndar; n++) {
+      const un = `${a}${String(n).padStart(2, '0')}`, x = rnd();
+      const sit = x < pVend ? 'vendida' : x < pVend + .05 ? 'reservada' : 'disponível';
+      const vend = sit === 'vendida';
+      const valor = Math.round(preco * (1 + a * .015) * (.9 + rnd() * .2) / 1000) * 1000;
+      const dt = vend ? rxAddDias(hoje, -Math.floor(rnd() * 700)) : '';
+      const nomeCli = vend ? 'Cliente ' + String(cli++).padStart(3, '0') : '';
+      uRows.push([uid, ei + 1, emp, un, emp === 'Office' ? 'Sala' : 'Apartamento', a, emp === 'Office' ? 38 : 92, sit,
+        vend ? 5000 + uid : '', vend ? 'CV-' + (5000 + uid) : '', dt, vend ? valor : '', vend ? 'Emitido' : '', nomeCli, vend ? 7000 + uid : '',
+        vend ? 90000 + uid : '', '', `${sig}-${un}`, '', '']);
+      if (vend) { hRows.push([dt, uid, emp, un, 'situacao', 'disponível', 'vendida']); hRows.push([dt, uid, emp, un, 'cliente', '', nomeCli]); }
+      uid++;
+    }
+  });
+  const vendidasDe = {};
+  uRows.filter(r => r[7] === 'vendida').forEach(r => (vendidasDe[r[2]] = vendidasDe[r[2]] || []).push(r));
   for (let k = -24; k <= 24; k++) {
     const ym = rxAddMes(mesHoje, k);
     obras.forEach((obra, oi) => {
@@ -5116,7 +5160,9 @@ function rxDemo() {
       for (let n = 0; n < 14; n++) {
         const venc = `${ym}-${String(5 + Math.floor(rnd() * 20)).padStart(2, '0')}`;
         const valor = Math.round((30000 + rnd() * 95000) * escala);
-        const base = ['R', null, null, venc, 0, 0, 0, 0, 'Zabaleta', obra, 'Cliente ' + String(1 + Math.floor(rnd() * 180)).padStart(3, '0'), '', tit++, 1, 'Vendas'];
+        const lista = vendidasDe[obra] || []; if (!lista.length) continue;
+        const u = lista[Math.floor(rnd() * lista.length)];
+        const base = ['R', null, null, venc, 0, 0, 0, 0, 'Zabaleta', obra, u[13], '', u[15], 1, 'Vendas'];
         if (venc < hoje && rnd() > 0.06) { const rec = rxAddDias(venc, Math.floor(rnd() * 4)); out.push(Object.assign([...base], {1: 'B', 2: rec > hoje ? hoje : rec, 4: valor})); }
         else out.push(Object.assign([...base], {1: 'A', 2: venc, 4: valor}));
       }
@@ -5128,6 +5174,7 @@ function rxDemo() {
   for (let m = '2026-11'; m > rxAddMes(mesHoje, -25); m = rxAddMes(m, -1)) { c = c / (1 + (incc[m] ?? 0.45) / 100); cub.push([rxAddMes(m, -1), incc[rxAddMes(m, -1)] ?? 0.45, +c.toFixed(2), 'publicado']); }
   for (let m = '2026-12'; m <= rxAddMes(mesHoje, 25); m = rxAddMes(m, 1)) cub.push([m, null, 3427.68, 'estimado']);
   rxIngest(cols, out, cub);
+  rxIngestUnid({ cols: uCols, rows: uRows }, { cols: ['data','uid','empreendimento','unidade','campo','de','para'], rows: hRows });
   RX.demo = true; RX.atualizadoEm = '';
 }
 
@@ -5153,7 +5200,7 @@ function rxSetUnidade(u) {
 function rxSec(s) {
   RX.sec = s;
   document.querySelectorAll('#rx-nav button').forEach(b => b.classList.toggle('active', b.dataset.rxsec === s));
-  ['dia','fluxo','obra','receb','estoque','dre'].forEach(k => { document.getElementById('rx-sec-' + k).style.display = k === s ? '' : 'none'; });
+  ['dia','fluxo','unid','obra','receb','estoque','dre'].forEach(k => { document.getElementById('rx-sec-' + k).style.display = k === s ? '' : 'none'; });
   rxRender();
 }
 function rxChart(id, cfg) {
@@ -5184,6 +5231,7 @@ function rxRender() {
     ? `CUB <b>${RX.cubAtual.toLocaleString('pt-BR', {minimumFractionDigits: 2})}</b> · ${rxMesLbl(RX.cubAtualMes)}` : 'CUB —';
   if (RX.sec === 'dia') rxRenderDia();
   if (RX.sec === 'fluxo') rxRenderFluxo();
+  if (RX.sec === 'unid') rxRenderUnid();
 }
 
 function rxRenderDia() {
@@ -5286,6 +5334,105 @@ function rxRenderFluxo() {
       + `<td class="r ${liq[i] < 0 ? 'dn' : 'up'}">${rxFmtFull(liq[i])}</td><td class="r">${rxFmtFull(acum[i])}</td>`
       + `<td class="r" style="color:var(--t3)">${RX.cub[m] ? RX.cub[m].toLocaleString('pt-BR', {minimumFractionDigits: 2}) : '—'}</td></tr>`;
   }).join('');
+}
+
+
+// ── UNIDADES ──
+const RX_UNID_BASE = ['uid','empreendimento_id','empreendimento','unidade','tipo','andar','area_privativa','situacao','contrato_id','contrato_numero','contrato_data','contrato_valor','contrato_situacao','cliente','cliente_id','titulo_receber','atualizado_em'];
+function rxIngestUnid(tab, hist) {
+  const obj = t => (t && t.cols ? t.rows.map(r => Object.fromEntries(t.cols.map((c, i) => [c, r[i] ?? '']))) : []);
+  RX.unidades = obj(tab);
+  RX.histUnid = obj(hist);
+  RX.extrasUnid = tab && tab.cols ? tab.cols.filter(c => c && !RX_UNID_BASE.includes(c)) : [];
+  RX.unidSel = null;
+  const opts = (id, vals, todos) => {
+    const el = document.getElementById(id); if (!el) return;
+    el.innerHTML = `<option value="">${todos}</option>` + vals.map(v => `<option value="${rxEsc(v)}">${rxEsc(v)}</option>`).join('');
+  };
+  opts('rx-u-emp', [...new Set(RX.unidades.map(u => u.empreendimento))].sort(), 'Todos');
+  opts('rx-u-sit', [...new Set(RX.unidades.map(u => u.situacao))].sort(), 'Todas');
+}
+function rxParcelasUnid(u) {
+  const t = String(u.titulo_receber || '');
+  return t ? RX.rows.filter(r => r.t === 'R' && String(r.tit ?? '') === t) : [];
+}
+function rxResumoUnid(u, hoje) {
+  const ps = rxParcelasUnid(u);
+  let rec = 0, ab = 0, venc = 0, nVenc = 0;
+  ps.forEach(r => {
+    const v = rxConv(r.v, r.d);
+    if (r.s === 'B') rec += v; else { ab += v; if (r.d < hoje) { venc += v; nVenc++; } }
+  });
+  return { ps, rec, ab, venc, nVenc };
+}
+const rxSitTag = s => `<span class="tag ${s === 'vendida' ? 'tg' : s === 'disponível' ? 'tb' : s === 'reservada' ? 'ty' : 'tgray'}">${rxEsc(s || '—')}</span>`;
+
+function rxRenderUnid() {
+  const hoje = rxIso(new Date());
+  const emp = document.getElementById('rx-u-emp').value, sit = document.getElementById('rx-u-sit').value;
+  const q = document.getElementById('rx-u-busca').value.trim().toLowerCase();
+  const base = RX.unidades.filter(u => (!emp || u.empreendimento === emp));
+  const lista = base.filter(u => (!sit || u.situacao === sit) &&
+    (!q || [u.unidade, u.cliente, u.codigo_zabaleta, u.contrato_numero].some(x => String(x || '').toLowerCase().includes(q))));
+  const res = new Map(base.map(u => [u, rxResumoUnid(u, hoje)]));
+  const soma = (arr, f) => arr.reduce((s, x) => s + f(x), 0);
+  const vend = base.filter(u => u.situacao === 'vendida'), disp = base.filter(u => u.situacao === 'disponível');
+  const set = (id, v, sub) => { document.getElementById(id).textContent = v; if (sub !== undefined) document.getElementById(id + '-s').textContent = sub; };
+  set('rx-u-k-tot', base.length, `${new Set(base.map(u => u.empreendimento)).size} empreendimento(s)`);
+  set('rx-u-k-vend', vend.length, base.length ? Math.round(vend.length / base.length * 100) + '% do total' : '');
+  set('rx-u-k-disp', disp.length, `${base.filter(u => u.situacao === 'reservada').length} reservada(s)`);
+  document.getElementById('rx-u-k-vgv').textContent = rxFmt(soma(vend, u => rxConv(+u.contrato_valor || 0, u.contrato_data || hoje)));
+  set('rx-u-k-ab', rxFmt(soma(base, u => res.get(u).ab)), 'parcelas de clientes');
+  const inad = base.filter(u => res.get(u).venc > 0);
+  set('rx-u-k-venc', rxFmt(soma(base, u => res.get(u).venc)), `${inad.length} unidade(s) com atraso`);
+
+  const MAX = 300;
+  document.getElementById('rx-t-unid').innerHTML = lista.length ? lista.slice(0, MAX).map(u => {
+    const r = res.get(u), i = RX.unidades.indexOf(u);
+    return `<tr style="cursor:pointer${RX.unidSel === i ? ';background:var(--red3)' : ''}" onclick="rxAbrirUnid(${i})"><td>${rxEsc(u.empreendimento)}</td><td><b style="color:var(--t)">${rxEsc(u.unidade)}</b></td>`
+      + `<td>${rxEsc(u.codigo_zabaleta)}</td><td>${rxSitTag(u.situacao)}</td><td>${rxEsc(u.cliente)}</td>`
+      + `<td class="r">${u.contrato_valor ? rxFmtFull(rxConv(+u.contrato_valor, u.contrato_data || hoje)) : '—'}</td>`
+      + `<td class="r up">${r.rec ? rxFmtFull(r.rec) : '—'}</td><td class="r">${r.ab ? rxFmtFull(r.ab) : '—'}</td>`
+      + `<td class="r ${r.venc ? 'dn' : ''}">${r.venc ? rxFmtFull(r.venc) : '—'}</td></tr>`;
+  }).join('') + (lista.length > MAX ? `<tr><td colspan="9" style="color:var(--t3)">Mostrando ${MAX} de ${lista.length}. Use os filtros.</td></tr>` : '')
+    : `<tr><td colspan="9" style="color:var(--t3)">${RX.unidades.length ? 'Nenhuma unidade com esses filtros.' : 'Cadastro vazio. Rode a sincronização no Apps Script.'}</td></tr>`;
+  if (RX.unidSel !== null) rxFichaUnid(RX.unidSel);
+}
+function rxAbrirUnid(i) {
+  RX.unidSel = RX.unidSel === i ? null : i;
+  if (RX.unidSel === null) document.getElementById('rx-u-ficha').style.display = 'none';
+  rxRenderUnid();
+  if (RX.unidSel !== null) document.getElementById('rx-u-ficha').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+function rxFichaUnid(i) {
+  const u = RX.unidades[i], el = document.getElementById('rx-u-ficha');
+  if (!u) { el.style.display = 'none'; return; }
+  const hoje = rxIso(new Date()), r = rxResumoUnid(u, hoje);
+  const campo = (l, v) => `<div><div class="klbl" style="font-size:10px;color:var(--t3);text-transform:uppercase;letter-spacing:.8px">${rxEsc(l)}</div><div style="color:var(--t);margin-top:3px">${v === '' || v === undefined || v === null ? '—' : v}</div></div>`;
+  const hist = RX.histUnid.filter(h => String(h.uid) === String(u.uid)).sort((a, b) => String(a.data) < String(b.data) ? 1 : -1);
+  const parc = r.ps.slice().sort((a, b) => a.venc < b.venc ? -1 : 1);
+  el.style.display = '';
+  el.innerHTML = `<div style="display:flex;align-items:center;gap:10px;margin-bottom:12px">
+      <h4 style="font-size:18px;margin:0">${rxEsc(u.empreendimento)} · ${rxEsc(u.unidade)}</h4>${rxSitTag(u.situacao)}
+      <span class="sec-sub">ID Sienge ${rxEsc(u.uid)}</span>
+      <button class="mf" style="margin-left:8px" onclick="rxAbrirUnid(${i})">✕ fechar</button></div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px;margin-bottom:16px">
+      ${campo('Código Zabaleta', rxEsc(u.codigo_zabaleta))}${campo('Tipo', rxEsc(u.tipo))}${campo('Andar', rxEsc(u.andar))}${campo('Área privativa', u.area_privativa ? rxEsc(u.area_privativa) + ' m²' : '')}
+      ${campo('Cliente', rxEsc(u.cliente))}${campo('Contrato', rxEsc(u.contrato_numero || u.contrato_id))}${campo('Data do contrato', u.contrato_data ? rxDiaLbl(u.contrato_data) + '/' + String(u.contrato_data).slice(0, 4) : '')}
+      ${campo('Valor do contrato', u.contrato_valor ? rxFmtFull(rxConv(+u.contrato_valor, u.contrato_data || hoje)) : '')}
+      ${campo('Recebido', `<span class="up">${rxFmtFull(r.rec)}</span>`)}${campo('Em aberto', rxFmtFull(r.ab))}${campo('Vencido', `<span class="${r.venc ? 'dn' : ''}">${rxFmtFull(r.venc)}${r.nVenc ? ' · ' + r.nVenc + ' parc.' : ''}</span>`)}
+      ${RX.extrasUnid.filter(c => c !== 'codigo_zabaleta').map(c => campo(c.replace(/_/g, ' '), rxEsc(u[c]))).join('')}
+    </div>
+    <div class="g2 rx-g2">
+      <div><div class="drawer-title" style="margin-bottom:8px">Histórico</div><div class="tw"><table><thead><tr><th>Data</th><th>O que mudou</th><th>De</th><th>Para</th></tr></thead><tbody>
+        ${hist.length ? hist.map(h => `<tr><td>${rxDiaLbl(String(h.data).slice(0, 10))}/${String(h.data).slice(2, 4)}</td><td>${rxEsc(String(h.campo).replace(/_/g, ' '))}</td><td>${rxEsc(h.de)}</td><td style="color:var(--t)">${rxEsc(h.para)}</td></tr>`).join('')
+          : '<tr><td colspan="4" style="color:var(--t3)">Sem mudanças registradas ainda.</td></tr>'}</tbody></table></div></div>
+      <div><div class="drawer-title" style="margin-bottom:8px">Parcelas do cliente</div><div class="tw" style="max-height:320px;overflow-y:auto"><table><thead><tr><th>Venc.</th><th>Situação</th><th>Baixa</th><th style="text-align:right">Valor</th></tr></thead><tbody>
+        ${parc.length ? parc.map(p => {
+          const st = p.s === 'B' ? '<span class="tag tg">recebida</span>' : p.d < hoje ? '<span class="tag tr2">vencida</span>' : '<span class="tag tgray">a vencer</span>';
+          return `<tr><td>${rxDiaLbl(p.venc)}/${p.venc.slice(2, 4)}</td><td>${st}</td><td>${p.s === 'B' ? rxDiaLbl(p.d) + '/' + p.d.slice(2, 4) : '—'}</td><td class="r">${rxFmtFull(rxConv(p.v, p.d))}</td></tr>`;
+        }).join('') : '<tr><td colspan="4" style="color:var(--t3)">Nenhuma parcela ligada a esta unidade.</td></tr>'}</tbody></table></div></div>
+    </div>`;
 }
 </script>
 
