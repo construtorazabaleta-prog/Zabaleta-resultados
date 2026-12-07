@@ -166,6 +166,7 @@ td.c{text-align:center}
     <button class="mod-tab" id="tab-rh" onclick="switchTab('rh')">RH</button>
     <button class="mod-tab" id="tab-financeiro" onclick="switchTab('financeiro')">Financeiro</button>
     <button class="mod-tab" id="tab-operacional" onclick="switchTab('operacional')">Operacional</button>
+    <button class="mod-tab" id="tab-raiox" onclick="switchTab('raiox')">Raio-X</button>
   </div>
 
   <!-- FILTRO MÊS COMERCIAL (2026) -->
@@ -1558,6 +1559,123 @@ td.c{text-align:center}
 
 <div style="height:40px"></div>
 </div><!-- /pane-operacional -->
+
+<!-- ══════════════════════════════════════
+     RAIO-X (Sienge)
+══════════════════════════════════════ -->
+<div id="pane-raiox" class="wrap" style="display:none">
+<style>
+.rx-bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:14px}
+.rx-grp{display:flex;gap:3px;align-items:center}
+.rx-lbl{font-size:10px;color:var(--t3);letter-spacing:.8px;text-transform:uppercase;margin-right:4px}
+.rx-sel{font-size:11px;background:var(--bg3);border:1px solid var(--b);border-radius:4px;color:var(--t2);padding:3px 6px;font-family:inherit}
+.rx-nav{display:flex;gap:0;border-bottom:1px solid var(--b);margin-bottom:16px;overflow-x:auto}
+.rx-nav button{font-size:12px;font-family:'Barlow Condensed',sans-serif;font-weight:600;letter-spacing:.5px;padding:8px 14px;background:transparent;border:none;border-bottom:2px solid transparent;color:var(--t3);cursor:pointer;white-space:nowrap;margin-bottom:-1px}
+.rx-nav button.active{color:var(--t);border-bottom-color:var(--gold)}
+.rx-nav button .fase{font-size:9px;color:var(--t3);margin-left:4px;font-weight:400}
+.rx-demo{background:rgba(201,148,58,.12);border:1px solid rgba(201,148,58,.35);color:#d4a855;border-radius:6px;padding:8px 12px;font-size:12px;margin-bottom:14px}
+.rx-box{background:var(--bg2);border:1px solid var(--b);border-radius:8px;padding:16px;margin-bottom:12px}
+.rx-box h4{font-family:'Barlow Condensed',sans-serif;font-size:14px;font-weight:600;color:var(--t);margin-bottom:2px}
+.rx-box .sub{font-size:11px;color:var(--t3);margin-bottom:12px}
+.rx-cfg{display:none;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
+.rx-cfg.open{display:flex}
+.rx-cfg input{font-size:12px;background:var(--bg3);border:1px solid var(--b2);border-radius:4px;color:var(--t);padding:5px 8px;min-width:260px;font-family:inherit}
+.rx-futuro ul{margin:8px 0 0 18px;color:var(--t2);font-size:12px;line-height:1.8}
+@media(max-width:900px){.rx-g2{grid-template-columns:1fr!important}}
+</style>
+
+<div class="sec-head">
+  <span class="sec-num" style="background:var(--gold)">RX</span>
+  <span class="sec-title">Raio-X da operação · Sienge</span>
+  <span class="sec-sub" id="rx-status">Carregando...</span>
+</div>
+
+<div class="rx-bar">
+  <div class="rx-grp"><span class="rx-lbl">Valores em</span>
+    <button class="mf active" data-rxun="brl" onclick="rxSetUnidade('brl')">R$ nominal</button>
+    <button class="mf" data-rxun="cub" onclick="rxSetUnidade('cub')">CUB</button>
+    <button class="mf" data-rxun="hoje" onclick="rxSetUnidade('hoje')">R$ de hoje</button>
+  </div>
+  <div class="rx-grp"><span class="rx-lbl">Empresa</span><select class="rx-sel" id="rx-f-empresa" onchange="rxRender()"></select></div>
+  <div class="rx-grp"><span class="rx-lbl">Obra</span><select class="rx-sel" id="rx-f-obra" onchange="rxRender()"></select></div>
+  <div class="rx-grp" style="margin-left:auto">
+    <span class="tpill" id="rx-cub-pill">CUB —</span>
+    <button class="mf" onclick="document.getElementById('rx-cfg').classList.toggle('open')">⚙ Conexão</button>
+  </div>
+</div>
+
+<div class="rx-cfg" id="rx-cfg">
+  <input id="rx-cfg-url" placeholder="URL do Web App (https://script.google.com/macros/s/.../exec)">
+  <input id="rx-cfg-key" type="password" placeholder="Chave de acesso">
+  <button class="mf active" onclick="rxSalvarConexao()">Salvar e carregar</button>
+  <button class="mf" onclick="rxLimparConexao()">Usar dados de exemplo</button>
+</div>
+
+<div class="rx-demo" id="rx-demo" style="display:none">⚠ Dados de exemplo (fictícios). Configure a conexão em ⚙ Conexão para ver os números reais do Sienge.</div>
+
+<div class="rx-nav" id="rx-nav">
+  <button class="active" data-rxsec="dia" onclick="rxSec('dia')">Dia a dia</button>
+  <button data-rxsec="fluxo" onclick="rxSec('fluxo')">Fluxo de caixa</button>
+  <button data-rxsec="obra" onclick="rxSec('obra')">Planejamento da obra<span class="fase">fase 2</span></button>
+  <button data-rxsec="receb" onclick="rxSec('receb')">Recebíveis e inadimplência<span class="fase">fase 3</span></button>
+  <button data-rxsec="estoque" onclick="rxSec('estoque')">Estoque<span class="fase">fase 4</span></button>
+  <button data-rxsec="dre" onclick="rxSec('dre')">DRE, BP e viabilidade<span class="fase">fase 5</span></button>
+</div>
+
+<!-- DIA A DIA -->
+<div id="rx-sec-dia">
+  <div class="krow">
+    <div class="card no-click"><div class="klbl">A pagar hoje</div><div class="kval" id="rx-k-hoje">—</div><div class="ksub" id="rx-k-hoje-s"></div></div>
+    <div class="card no-click"><div class="klbl">A pagar · 7 dias</div><div class="kval" id="rx-k-7p">—</div><div class="ksub" id="rx-k-7p-s"></div></div>
+    <div class="card no-click"><div class="klbl">A receber · 7 dias</div><div class="kval" id="rx-k-7r">—</div><div class="ksub" id="rx-k-7r-s"></div></div>
+    <div class="card no-click"><div class="klbl">Vencidos a pagar</div><div class="kval" id="rx-k-venc">—</div><div class="ksub" id="rx-k-venc-s"></div></div>
+    <div class="card red no-click"><div class="klbl">Juros + multas · mês</div><div class="kval" id="rx-k-jm">—</div><div class="ksub" id="rx-k-jm-s"></div></div>
+    <div class="card no-click"><div class="klbl">Juros + multas · 12 meses</div><div class="kval" id="rx-k-j12">—</div><div class="ksub" id="rx-k-j12-s"></div></div>
+  </div>
+
+  <div class="g2 rx-g2">
+    <div class="rx-box"><h4>Juros e multas pagos por atraso</h4><div class="sub">Por mês da baixa · últimos 12 meses</div>
+      <div style="position:relative;height:230px"><canvas id="rx-c-juros"></canvas></div></div>
+    <div class="rx-box"><h4>Quem mais gerou juros</h4><div class="sub">Fornecedores · últimos 12 meses</div>
+      <div class="tw"><table><thead><tr><th>Fornecedor</th><th style="text-align:right">Pgtos atrasados</th><th style="text-align:right">Juros + multa</th></tr></thead><tbody id="rx-t-rank"></tbody></table></div></div>
+  </div>
+
+  <div class="g2 rx-g2">
+    <div class="rx-box"><h4>Próximos pagamentos</h4><div class="sub">Em aberto, vencendo nos próximos 7 dias</div>
+      <div class="tw"><table><thead><tr><th>Venc.</th><th>Fornecedor</th><th>Obra</th><th style="text-align:right">Valor</th></tr></thead><tbody id="rx-t-prox"></tbody></table></div></div>
+    <div class="rx-box"><h4>Pagos com atraso</h4><div class="sub">Baixas dos últimos 30 dias feitas depois do vencimento</div>
+      <div class="tw"><table><thead><tr><th>Venc.</th><th>Pago</th><th style="text-align:right">Dias</th><th>Fornecedor</th><th style="text-align:right">Juros + multa</th></tr></thead><tbody id="rx-t-atraso"></tbody></table></div></div>
+  </div>
+</div>
+
+<!-- FLUXO DE CAIXA -->
+<div id="rx-sec-fluxo" style="display:none">
+  <div class="krow">
+    <div class="card no-click"><div class="klbl">Entradas · 12m realizadas</div><div class="kval up" id="rx-f-er">—</div></div>
+    <div class="card no-click"><div class="klbl">Saídas · 12m realizadas</div><div class="kval dn" id="rx-f-sr">—</div></div>
+    <div class="card no-click"><div class="klbl">Entradas · 12m previstas</div><div class="kval" id="rx-f-ep">—</div></div>
+    <div class="card no-click"><div class="klbl">Saídas · 12m previstas</div><div class="kval" id="rx-f-sp">—</div></div>
+    <div class="card red no-click"><div class="klbl">Menor saldo acumulado previsto</div><div class="kval" id="rx-f-min">—</div><div class="ksub" id="rx-f-min-s"></div></div>
+  </div>
+  <div class="rx-box"><h4>Fluxo de caixa mensal</h4><div class="sub" id="rx-f-sub">12 meses realizados + 12 meses previstos · previsto = parcelas em aberto por vencimento (vencidas entram no mês atual)</div>
+    <div style="position:relative;height:300px"><canvas id="rx-c-fluxo"></canvas></div></div>
+  <div class="rx-box"><h4>Tabela do fluxo</h4><div class="sub">Acumulado = geração de caixa a partir do primeiro mês exibido (o saldo bancário entra quando ligarmos as contas)</div>
+    <div class="tw"><table><thead><tr><th>Mês</th><th></th><th style="text-align:right">Entradas</th><th style="text-align:right">Saídas</th><th style="text-align:right">Líquido</th><th style="text-align:right">Acumulado</th><th style="text-align:right">CUB do mês</th></tr></thead><tbody id="rx-t-fluxo"></tbody></table></div></div>
+</div>
+
+<!-- PRÓXIMAS FASES -->
+<div id="rx-sec-obra" style="display:none" class="rx-futuro"><div class="empty"><span class="empty-icon">🏗</span><b>Planejamento da obra</b> · fase 2
+  <ul style="text-align:left;display:inline-block"><li>Por etapa: orçado no Sienge → comprometido (pedidos e contratos) → realizado → saldo disponível</li><li>Quanto cada etapa pode gastar no mês</li><li>Calculadora: à vista x parcelado x antecipado contra o custo do dinheiro</li></ul></div></div>
+<div id="rx-sec-receb" style="display:none" class="rx-futuro"><div class="empty"><span class="empty-icon">📈</span><b>Recebíveis e inadimplência</b> · fase 3
+  <ul style="text-align:left;display:inline-block"><li>Carteira a receber por empreendimento</li><li>Inadimplência +30, +60 e +90 dias, com a lista de clientes</li><li>Evolução do plano empresário</li></ul></div></div>
+<div id="rx-sec-estoque" style="display:none" class="rx-futuro"><div class="empty"><span class="empty-icon">🏢</span><b>Estoque</b> · fase 4
+  <ul style="text-align:left;display:inline-block"><li>Valor do estoque por empreendimento</li><li>Custos de carregar o estoque e custo financeiro</li></ul></div></div>
+<div id="rx-sec-dre" style="display:none" class="rx-futuro"><div class="empty"><span class="empty-icon">📊</span><b>DRE, BP e viabilidade</b> · fase 5
+  <ul style="text-align:left;display:inline-block"><li>DRE gerencial mensal por obra e consolidado</li><li>BP gerencial: saldo de abertura + resultado mês a mês</li><li>Viabilidade x orçado x realizado</li></ul></div></div>
+
+<div style="height:40px"></div>
+</div><!-- /pane-raiox -->
+
 <!-- /pane-rh -->
 <!-- /wrap -->
 
@@ -4424,11 +4542,13 @@ function switchTab(tab) {
   document.getElementById('pane-rh').style.display = tab==='rh'?'':'none';
   document.getElementById('pane-financeiro').style.display = tab==='financeiro'?'':'none';
   document.getElementById('pane-operacional').style.display = tab==='operacional'?'':'none';
+  document.getElementById('pane-raiox').style.display = tab==='raiox'?'':'none';
   const filtroMes = document.getElementById('filtro-mes-wrap');
   if(filtroMes) filtroMes.style.display = tab==='comercial'?'flex':'none';
   if(tab==='rh' && !LIVE_RH_RH_loaded) loadRH();
   if(tab==='financeiro' && !LIVE_FIN_loaded) loadFinanceiro();
   if(tab==='operacional' && !LIVE_OP_loaded) loadOperacional();
+  if(tab==='raiox' && !RX.loaded) rxLoad();
 }
 
 
@@ -4869,6 +4989,304 @@ function renderCompras() {
   });
 }
 
+
+
+// ══════ RAIO-X MODULE (Sienge) ══════
+// Dados: Web App do Apps Script "Zabaleta - Base Sienge" (fin_parcelas + cub_mensal).
+// Sem conexão configurada, usa dados de exemplo gerados aqui.
+const RX = {
+  rows: [], cub: {}, cubMeses: [], cubAtual: null, cubAtualMes: '',
+  unidade: 'brl', sec: 'dia', demo: true, loaded: false, charts: {}, atualizadoEm: '',
+};
+const RX_MESES = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+
+function rxLS(k, v) {
+  try { if (v === undefined) return localStorage.getItem(k); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { return null; }
+}
+const rxIso = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+const rxAddDias = (iso, n) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return rxIso(d); };
+const rxAddMes = (ym, n) => { const [a, m] = ym.split('-').map(Number); const d = new Date(a, m - 1 + n, 1); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`; };
+const rxMesLbl = ym => { const [a, m] = ym.split('-'); return `${RX_MESES[+m-1]}/${a.slice(2)}`; };
+const rxDiaLbl = iso => iso ? `${iso.slice(8,10)}/${iso.slice(5,7)}` : '—';
+const rxEsc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+// ── CUB ──
+function rxCubDe(ym) {
+  if (RX.cub[ym]) return RX.cub[ym];
+  const ms = RX.cubMeses; if (!ms.length) return 1;
+  return ym > ms[ms.length-1] ? RX.cub[ms[ms.length-1]] : RX.cub[ms[0]];
+}
+function rxConv(v, iso) {
+  if (RX.unidade === 'brl' || !RX.cubMeses.length) return v;
+  const c = rxCubDe((iso || '').slice(0, 7));
+  return RX.unidade === 'cub' ? v / c : v / c * RX.cubAtual;
+}
+function rxFmt(x) {
+  if (x === null || x === undefined || isNaN(x)) return '—';
+  const s = x < 0 ? '-' : '', a = Math.abs(x);
+  if (RX.unidade === 'cub') return s + (a >= 1e3 ? (a/1e3).toFixed(1).replace('.', ',') + 'k' : a.toFixed(0)) + ' CUB';
+  return s + (a >= 1e6 ? 'R$ ' + (a/1e6).toFixed(2).replace('.', ',') + 'M' : a >= 1e3 ? 'R$ ' + (a/1e3).toFixed(0) + 'k' : 'R$ ' + a.toFixed(0));
+}
+function rxFmtFull(x) {
+  if (x === null || x === undefined || isNaN(x)) return '—';
+  if (RX.unidade === 'cub') return x.toLocaleString('pt-BR', {minimumFractionDigits:1, maximumFractionDigits:1}) + ' CUB';
+  return (x < 0 ? '-R$ ' : 'R$ ') + Math.abs(x).toLocaleString('pt-BR', {minimumFractionDigits:0, maximumFractionDigits:0});
+}
+
+// ── CARGA ──
+async function rxLoad() {
+  RX.loaded = true;
+  const url = rxLS('rx_url'), key = rxLS('rx_key');
+  document.getElementById('rx-cfg-url').value = url || '';
+  const st = document.getElementById('rx-status');
+  if (url && key) {
+    st.textContent = 'Buscando dados do Sienge...';
+    try {
+      const res = await fetch(url + (url.includes('?') ? '&' : '?') + 'key=' + encodeURIComponent(key));
+      const j = await res.json();
+      if (!j.ok) throw new Error(j.erro || 'resposta inválida');
+      rxIngest(j.cols, j.parcelas, j.cub);
+      RX.demo = false; RX.atualizadoEm = j.atualizadoEm || '';
+    } catch (e) {
+      console.error('[RX]', e);
+      rxDemo();
+      st.textContent = 'Falha na conexão (' + e.message + '). Mostrando exemplo.';
+      rxPrepFiltros(); rxRender();
+      return;
+    }
+  } else {
+    rxDemo();
+  }
+  rxPrepFiltros();
+  rxRender();
+}
+
+function rxIngest(cols, parcelas, cub) {
+  const ix = Object.fromEntries(cols.map((c, i) => [c, i]));
+  RX.rows = parcelas.map(r => ({
+    t: r[ix.tipo], s: r[ix.status], d: String(r[ix.data] || '').slice(0, 10), venc: String(r[ix.vencimento] || '').slice(0, 10),
+    v: +r[ix.valor] || 0, j: +r[ix.juros] || 0, m: +r[ix.multa] || 0, desc: +r[ix.desconto] || 0,
+    emp: r[ix.empresa] || '—', obra: r[ix.obra] || '—', cp: r[ix.contraparte] || '—', doc: r[ix.documento] || '', cat: r[ix.categoria] || '',
+  })).filter(r => r.d);
+  RX.cub = {}; RX.cubMeses = []; RX.cubAtual = null; RX.cubAtualMes = '';
+  const mesHoje = rxIso(new Date()).slice(0, 7);
+  (cub || []).sort((a, b) => a[0] < b[0] ? -1 : 1).forEach(([mes, incc, valor, status]) => {
+    RX.cub[mes] = +valor; RX.cubMeses.push(mes);
+    if (status !== 'estimado' && mes <= mesHoje) { RX.cubAtual = +valor; RX.cubAtualMes = mes; }
+  });
+  if (!RX.cubAtual && RX.cubMeses.length) { RX.cubAtualMes = RX.cubMeses[0]; RX.cubAtual = RX.cub[RX.cubAtualMes]; }
+}
+
+function rxSalvarConexao() {
+  const url = document.getElementById('rx-cfg-url').value.trim();
+  const key = document.getElementById('rx-cfg-key').value.trim();
+  if (!url || !key) { alertRx('Preencha a URL e a chave.'); return; }
+  rxLS('rx_url', url); rxLS('rx_key', key);
+  document.getElementById('rx-cfg').classList.remove('open');
+  rxLoad();
+}
+function rxLimparConexao() { rxLS('rx_url', null); rxLS('rx_key', null); rxLoad(); }
+function alertRx(msg) { document.getElementById('rx-status').textContent = msg; }
+
+// ── DADOS DE EXEMPLO (fictícios) ──
+function rxDemo() {
+  let seed = 20261207;
+  const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  const hoje = rxIso(new Date()), mesHoje = hoje.slice(0, 7);
+  const obras = ['Tower', 'Office', 'Milano'];
+  const forn = ['Concreteira Alfa','Aço Beta','Elétrica Gama','Hidráulica Delta','Esquadrias Ômega','Elevadores Sigma','Locadora Kappa','Gesso Lambda','Pinturas Zeta','Impermeab. Theta','Revest. Iota','Terraplenagem Mu'];
+  const cols = ['tipo','status','data','vencimento','valor','juros','multa','desconto','empresa','obra','contraparte','documento','titulo','parcela','categoria'];
+  const out = []; let tit = 1000;
+  for (let k = -24; k <= 24; k++) {
+    const ym = rxAddMes(mesHoje, k);
+    obras.forEach((obra, oi) => {
+      const escala = [1.3, 0.7, k < -6 ? 0.2 : 1.1][oi];
+      for (let n = 0; n < 9; n++) {
+        const venc = `${ym}-${String(1 + Math.floor(rnd() * 28)).padStart(2, '0')}`;
+        const valor = Math.round((20000 + rnd() * 180000) * escala);
+        const f = forn[Math.floor(rnd() * forn.length)];
+        const base = ['P', null, null, venc, 0, 0, 0, 0, 'Zabaleta', obra, f, 'NF ' + (5000 + tit), tit++, 1, 'Obra'];
+        if (venc < hoje && rnd() > 0.04) {
+          const atraso = rnd() < 0.16 ? 1 + Math.floor(rnd() * 20) : 0;
+          const pago = rxAddDias(venc, atraso);
+          const juros = atraso ? Math.round(valor * 0.00033 * atraso) : 0, multa = atraso ? Math.round(valor * 0.02) : 0;
+          out.push(Object.assign([...base], {1: 'B', 2: pago > hoje ? hoje : pago, 4: valor + juros + multa, 5: juros, 6: multa}));
+        } else out.push(Object.assign([...base], {1: 'A', 2: venc, 4: valor}));
+      }
+      for (let n = 0; n < 14; n++) {
+        const venc = `${ym}-${String(5 + Math.floor(rnd() * 20)).padStart(2, '0')}`;
+        const valor = Math.round((30000 + rnd() * 95000) * escala);
+        const base = ['R', null, null, venc, 0, 0, 0, 0, 'Zabaleta', obra, 'Cliente ' + String(1 + Math.floor(rnd() * 180)).padStart(3, '0'), '', tit++, 1, 'Vendas'];
+        if (venc < hoje && rnd() > 0.06) { const rec = rxAddDias(venc, Math.floor(rnd() * 4)); out.push(Object.assign([...base], {1: 'B', 2: rec > hoje ? hoje : rec, 4: valor})); }
+        else out.push(Object.assign([...base], {1: 'A', 2: venc, 4: valor}));
+      }
+    });
+  }
+  const incc = {'2026-06':0.85,'2026-07':0.62,'2026-08':0.85,'2026-09':0.25,'2026-10':0.35,'2026-11':0.30};
+  const cub = [['2026-11', 0.30, 3427.68, 'base']];
+  let c = 3427.68;
+  for (let m = '2026-11'; m > rxAddMes(mesHoje, -25); m = rxAddMes(m, -1)) { c = c / (1 + (incc[m] ?? 0.45) / 100); cub.push([rxAddMes(m, -1), incc[rxAddMes(m, -1)] ?? 0.45, +c.toFixed(2), 'publicado']); }
+  for (let m = '2026-12'; m <= rxAddMes(mesHoje, 25); m = rxAddMes(m, 1)) cub.push([m, null, 3427.68, 'estimado']);
+  rxIngest(cols, out, cub);
+  RX.demo = true; RX.atualizadoEm = '';
+}
+
+// ── FILTROS / CONTROLES ──
+function rxPrepFiltros() {
+  const opts = (id, vals) => {
+    const el = document.getElementById(id), atual = el.value;
+    el.innerHTML = '<option value="">Todas</option>' + vals.map(v => `<option value="${rxEsc(v)}">${rxEsc(v)}</option>`).join('');
+    if (vals.includes(atual)) el.value = atual;
+  };
+  opts('rx-f-empresa', [...new Set(RX.rows.map(r => r.emp))].sort());
+  opts('rx-f-obra', [...new Set(RX.rows.map(r => r.obra))].sort());
+}
+function rxFiltradas() {
+  const e = document.getElementById('rx-f-empresa').value, o = document.getElementById('rx-f-obra').value;
+  return RX.rows.filter(r => (!e || r.emp === e) && (!o || r.obra === o));
+}
+function rxSetUnidade(u) {
+  RX.unidade = u;
+  document.querySelectorAll('[data-rxun]').forEach(b => b.classList.toggle('active', b.dataset.rxun === u));
+  rxRender();
+}
+function rxSec(s) {
+  RX.sec = s;
+  document.querySelectorAll('#rx-nav button').forEach(b => b.classList.toggle('active', b.dataset.rxsec === s));
+  ['dia','fluxo','obra','receb','estoque','dre'].forEach(k => { document.getElementById('rx-sec-' + k).style.display = k === s ? '' : 'none'; });
+  rxRender();
+}
+function rxChart(id, cfg) {
+  if (RX.charts[id]) { try { RX.charts[id].destroy(); } catch (e) {} }
+  RX.charts[id] = new Chart(document.getElementById(id), cfg);
+}
+const rxChartOpts = (extra) => Object.assign({
+  responsive: true, maintainAspectRatio: false,
+  plugins: {
+    legend: { display: true, position: 'bottom', labels: { color: '#9a9490', boxWidth: 10, font: { size: 10 } } },
+    tooltip: { backgroundColor: '#1e1e1e', titleColor: '#f0ece8', bodyColor: '#9a9490', borderColor: '#2a2a2a', borderWidth: 1,
+      callbacks: { label: c => `${c.dataset.label}: ${rxFmtFull(c.parsed.y)}` } },
+  },
+  scales: {
+    x: { stacked: false, grid: { display: false }, ticks: { color: '#5e5c58', font: { size: 9 } } },
+    y: { grid: { color: 'rgba(255,255,255,.04)' }, ticks: { color: '#5e5c58', font: { size: 10 }, callback: v => rxFmt(v) } },
+  },
+}, extra || {});
+
+// ── RENDER ──
+function rxRender() {
+  if (!RX.loaded) return;
+  document.getElementById('rx-demo').style.display = RX.demo ? '' : 'none';
+  const st = document.getElementById('rx-status');
+  if (!RX.demo) st.textContent = 'Sienge · atualizado em ' + (RX.atualizadoEm ? new Date(RX.atualizadoEm).toLocaleString('pt-BR') : '—');
+  else if (!st.textContent.startsWith('Falha')) st.textContent = 'Exemplo';
+  document.getElementById('rx-cub-pill').innerHTML = RX.cubAtual
+    ? `CUB <b>${RX.cubAtual.toLocaleString('pt-BR', {minimumFractionDigits: 2})}</b> · ${rxMesLbl(RX.cubAtualMes)}` : 'CUB —';
+  if (RX.sec === 'dia') rxRenderDia();
+  if (RX.sec === 'fluxo') rxRenderFluxo();
+}
+
+function rxRenderDia() {
+  const rows = rxFiltradas();
+  const hoje = rxIso(new Date()), em7 = rxAddDias(hoje, 7), em30 = rxAddDias(hoje, -30);
+  const mesHoje = hoje.slice(0, 7), ini12 = rxAddMes(mesHoje, -11) + '-01';
+  const soma = (arr, f) => arr.reduce((s, r) => s + f(r), 0);
+  const cv = r => rxConv(r.v, r.d);
+  const set = (id, v, sub) => { document.getElementById(id).textContent = v; if (sub !== undefined) document.getElementById(id + '-s').textContent = sub; };
+
+  const pHoje = rows.filter(r => r.t === 'P' && r.s === 'A' && r.d === hoje);
+  const p7 = rows.filter(r => r.t === 'P' && r.s === 'A' && r.d >= hoje && r.d <= em7);
+  const r7 = rows.filter(r => r.t === 'R' && r.s === 'A' && r.d >= hoje && r.d <= em7);
+  const venc = rows.filter(r => r.t === 'P' && r.s === 'A' && r.d < hoje);
+  const pagos12 = rows.filter(r => r.t === 'P' && r.s === 'B' && r.d >= ini12 && r.d <= hoje);
+  const jmMes = pagos12.filter(r => r.d.slice(0, 7) === mesHoje);
+  const jm = r => rxConv(r.j + r.m, r.d);
+
+  set('rx-k-hoje', rxFmt(soma(pHoje, cv)), `${pHoje.length} parcela(s)`);
+  set('rx-k-7p', rxFmt(soma(p7, cv)), `${p7.length} parcela(s)`);
+  set('rx-k-7r', rxFmt(soma(r7, cv)), `${r7.length} parcela(s)`);
+  set('rx-k-venc', rxFmt(soma(venc, cv)), `${venc.length} parcela(s) em aberto`);
+  set('rx-k-jm', rxFmt(soma(jmMes, jm)), `${jmMes.filter(r => r.j + r.m > 0).length} pagamento(s) com encargo`);
+  set('rx-k-j12', rxFmt(soma(pagos12, jm)), `${pagos12.filter(r => r.d > r.venc).length} pagos após o vencimento`);
+
+  const meses = Array.from({length: 12}, (_, i) => rxAddMes(mesHoje, i - 11));
+  const porMes = k => meses.map(m => soma(pagos12.filter(r => r.d.slice(0, 7) === m), r => rxConv(r[k], r.d)));
+  rxChart('rx-c-juros', { type: 'bar', data: { labels: meses.map(rxMesLbl), datasets: [
+    { label: 'Juros', data: porMes('j'), backgroundColor: '#8B2E2E', borderRadius: 3, stack: 's' },
+    { label: 'Multas', data: porMes('m'), backgroundColor: '#C9943A', borderRadius: 3, stack: 's' },
+  ] }, options: rxChartOpts({ scales: { x: { stacked: true, grid: { display: false }, ticks: { color: '#5e5c58', font: { size: 9 } } },
+    y: { stacked: true, grid: { color: 'rgba(255,255,255,.04)' }, ticks: { color: '#5e5c58', font: { size: 10 }, callback: v => rxFmt(v) } } } }) });
+
+  const rank = {};
+  pagos12.filter(r => r.j + r.m > 0 || r.d > r.venc).forEach(r => {
+    const o = rank[r.cp] || (rank[r.cp] = { n: 0, v: 0 });
+    if (r.d > r.venc) o.n++; o.v += jm(r);
+  });
+  const rk = Object.entries(rank).sort((a, b) => b[1].v - a[1].v).slice(0, 10);
+  document.getElementById('rx-t-rank').innerHTML = rk.length ? rk.map(([cp, o]) =>
+    `<tr><td>${rxEsc(cp)}</td><td class="r">${o.n}</td><td class="r dn">${rxFmtFull(o.v)}</td></tr>`).join('')
+    : '<tr><td colspan="3" style="color:var(--t3)">Nenhum pagamento com juros ou multa nos últimos 12 meses.</td></tr>';
+
+  const prox = p7.slice().sort((a, b) => a.d < b.d ? -1 : 1).slice(0, 15);
+  document.getElementById('rx-t-prox').innerHTML = prox.length ? prox.map(r =>
+    `<tr><td>${r.d === hoje ? '<span class="tag tr2">hoje</span>' : rxDiaLbl(r.d)}</td><td>${rxEsc(r.cp)}</td><td>${rxEsc(r.obra)}</td><td class="r">${rxFmtFull(cv(r))}</td></tr>`).join('')
+    + (p7.length > 15 ? `<tr><td colspan="4" style="color:var(--t3)">+ ${p7.length - 15} parcela(s)</td></tr>` : '')
+    : '<tr><td colspan="4" style="color:var(--t3)">Nada vencendo nos próximos 7 dias.</td></tr>';
+
+  const dias = (a, b) => Math.round((new Date(a + 'T12:00:00') - new Date(b + 'T12:00:00')) / 864e5);
+  const atr = rows.filter(r => r.t === 'P' && r.s === 'B' && r.d >= em30 && r.d > r.venc).sort((a, b) => a.d < b.d ? 1 : -1).slice(0, 15);
+  document.getElementById('rx-t-atraso').innerHTML = atr.length ? atr.map(r =>
+    `<tr><td>${rxDiaLbl(r.venc)}</td><td>${rxDiaLbl(r.d)}</td><td class="r am">${dias(r.d, r.venc)}</td><td>${rxEsc(r.cp)}</td><td class="r dn">${rxFmtFull(jm(r))}</td></tr>`).join('')
+    : '<tr><td colspan="5" style="color:var(--t3)">Nenhum pagamento atrasado nos últimos 30 dias.</td></tr>';
+}
+
+function rxRenderFluxo() {
+  const rows = rxFiltradas();
+  const hoje = rxIso(new Date()), mesHoje = hoje.slice(0, 7), iniMesHoje = mesHoje + '-01';
+  const meses = Array.from({length: 24}, (_, i) => rxAddMes(mesHoje, i - 12));
+  const idx = Object.fromEntries(meses.map((m, i) => [m, i]));
+  const z = () => meses.map(() => 0);
+  const er = z(), sr = z(), ep = z(), sp = z();
+  rows.forEach(r => {
+    if (r.s === 'B') {
+      const i = idx[r.d.slice(0, 7)]; if (i === undefined || r.d > hoje) return;
+      (r.t === 'R' ? er : sr)[i] += rxConv(r.v, r.d);
+    } else {
+      const m = r.d < iniMesHoje ? mesHoje : r.d.slice(0, 7);   // vencidos em aberto entram no mês atual
+      const i = idx[m]; if (i === undefined) return;
+      (r.t === 'R' ? ep : sp)[i] += rxConv(r.v, r.d < iniMesHoje ? hoje : r.d);
+    }
+  });
+  const ent = meses.map((_, i) => er[i] + ep[i]), sai = meses.map((_, i) => sr[i] + sp[i]);
+  const liq = meses.map((_, i) => ent[i] - sai[i]);
+  let ac = 0; const acum = liq.map(x => ac += x);
+  const iAtual = 12;
+  const futuro = i => i >= iAtual;
+
+  const sum = (a, de, ate) => a.slice(de, ate).reduce((s, x) => s + x, 0);
+  document.getElementById('rx-f-er').textContent = rxFmt(sum(er, 0, 12));
+  document.getElementById('rx-f-sr').textContent = rxFmt(sum(sr, 0, 12));
+  document.getElementById('rx-f-ep').textContent = rxFmt(sum(ep, 12, 24));
+  document.getElementById('rx-f-sp').textContent = rxFmt(sum(sp, 12, 24));
+  let iMin = iAtual; for (let i = iAtual; i < 24; i++) if (acum[i] < acum[iMin]) iMin = i;
+  document.getElementById('rx-f-min').textContent = rxFmt(acum[iMin]);
+  document.getElementById('rx-f-min-s').textContent = 'em ' + rxMesLbl(meses[iMin]) + ' (geração acumulada)';
+
+  const alpha = (cor, i) => futuro(i) ? cor + '80' : cor;
+  rxChart('rx-c-fluxo', { type: 'bar', data: { labels: meses.map(rxMesLbl), datasets: [
+    { type: 'line', label: 'Acumulado', data: acum, borderColor: '#C9943A', backgroundColor: '#C9943A', pointRadius: 2, tension: .25, yAxisID: 'y',
+      segment: { borderDash: c => futuro(c.p1DataIndex) ? [5, 4] : undefined } },
+    { label: 'Entradas', data: ent, backgroundColor: meses.map((_, i) => alpha('#4a8c4a', i)), borderRadius: 3 },
+    { label: 'Saídas', data: sai.map(x => -x), backgroundColor: meses.map((_, i) => alpha('#8B2E2E', i)), borderRadius: 3 },
+  ] }, options: rxChartOpts() });
+
+  document.getElementById('rx-t-fluxo').innerHTML = meses.map((m, i) => {
+    const tag = i < iAtual ? '<span class="tag tg">realizado</span>' : i === iAtual ? '<span class="tag ty">em curso</span>' : '<span class="tag tgray">previsto</span>';
+    return `<tr${i === iAtual ? ' style="background:rgba(201,148,58,.06)"' : ''}><td>${rxMesLbl(m)}</td><td>${tag}</td><td class="r up">${rxFmtFull(ent[i])}</td><td class="r dn">${rxFmtFull(sai[i])}</td>`
+      + `<td class="r ${liq[i] < 0 ? 'dn' : 'up'}">${rxFmtFull(liq[i])}</td><td class="r">${rxFmtFull(acum[i])}</td>`
+      + `<td class="r" style="color:var(--t3)">${RX.cub[m] ? RX.cub[m].toLocaleString('pt-BR', {minimumFractionDigits: 2}) : '—'}</td></tr>`;
+  }).join('');
+}
 </script>
 
 <!-- LOADING OVERLAY -->
