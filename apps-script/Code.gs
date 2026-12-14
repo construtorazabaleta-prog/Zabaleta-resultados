@@ -403,8 +403,12 @@ function diagnostico() {
 function doGet(e) {
   const chave = prop_('ACCESS_KEY');
   if (!chave || !e || !e.parameter || e.parameter.key !== chave) {
-    return json_({ ok: false, erro: 'chave inválida' });
+    return json_({ ok: false, erro: 'Use o login com Google pelo Resultados.' });
   }
+  return json_(montarDados_());
+}
+
+function montarDados_() {
   const ler = nome => {
     const sh = SpreadsheetApp.getActive().getSheetByName(nome);
     if (!sh || sh.getLastRow() < 2) return [];
@@ -420,9 +424,9 @@ function doGet(e) {
     const d = sh.getDataRange().getValues().map(r => r.map(v => v instanceof Date ? iso_(v) : v));
     return { cols: d[0].map(String), rows: d.slice(1) };
   };
-  return json_({ ok: true, atualizadoEm: getMeta_('atualizado_em'), cols: COLS, parcelas, cub,
+  return { ok: true, atualizadoEm: getMeta_('atualizado_em'), cols: COLS, parcelas, cub,
     unidades: tab(ABA.unidades), histUnidades: tab(ABA.histUnid),
-    empreendimentos: tab(ABA.emps), parcManuais: tab(ABA.parcM), vmdMensal: tab(ABA.vmd) });
+    empreendimentos: tab(ABA.emps), parcManuais: tab(ABA.parcM), vmdMensal: tab(ABA.vmd) };
 }
 
 function json_(o) {
@@ -603,9 +607,25 @@ function sincronizarUnidades() {
 function doPost(e) {
   let req;
   try { req = JSON.parse(e.postData.contents); } catch (x) { return json_({ ok: false, erro: 'pedido inválido' }); }
-  const ek = prop_('EDIT_KEY');
-  if (!ek || req.editKey !== ek) return json_({ ok: false, erro: 'chave de edição inválida' });
-  const quem = String(req.quem || '').trim().slice(0, 60) || 'sem nome';
+  if (req.acao === 'config') return json_({ ok: true, dados: { clientId: clientId_() } });
+  let quem, perfil = null;
+  if (req.token) {
+    const u = usuarioDoToken_(req.token);
+    if (!u) return json_({ ok: false, codigo: 'AUTH', erro: 'Sua sessão expirou. Entre de novo com o Google.' });
+    perfil = perfilDe_(u.email);
+    if (!perfil) return json_({ ok: false, codigo: 'SEM_ACESSO', erro: `O e-mail ${u.email} não tem acesso ao Raio-X. Peça ao administrador.` });
+    quem = u.email;
+    if (req.acao === 'dados') return json_(Object.assign(montarDados_(), { usuario: { email: u.email, nome: u.nome, perfil } }));
+    if (req.acao === 'usuarios_listar' || req.acao === 'usuarios_salvar') {
+      if (perfil !== 'admin') return json_({ ok: false, erro: 'Só administradores mexem nos usuários.' });
+      return json_(req.acao === 'usuarios_listar' ? listarUsuarios_() : salvarUsuario_(req.usuario || {}, quem));
+    }
+    if (NIVEL_[perfil] < NIVEL_.editor) return json_({ ok: false, erro: 'Seu acesso é só de leitura.' });
+  } else {
+    const ek = prop_('EDIT_KEY');   // modo antigo por chave (opcional)
+    if (!ek || req.editKey !== ek) return json_({ ok: false, codigo: 'AUTH', erro: 'Entre com o Google para editar.' });
+    quem = String(req.quem || '').trim().slice(0, 60) || 'sem nome';
+  }
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
@@ -619,6 +639,78 @@ function doPost(e) {
   } finally {
     lock.releaseLock();
   }
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// LOGIN COM GOOGLE E USUÁRIOS
+// O Resultados manda o ID token do Google; aqui conferimos com o Google e procuramos o e-mail na aba USUARIOS.
+// Perfis: leitor (vê), editor (vê e altera), admin (também cadastra usuários). O dono do script é sempre admin.
+// ════════════════════════════════════════════════════════════════════════════
+const CLIENT_ID_PADRAO = '793354028205-9pda9ba6go5hqm27q2l0h6t91bd8dpu6.apps.googleusercontent.com'; // o mesmo do sistema do Milano
+const NIVEL_ = { leitor: 1, editor: 2, admin: 3 };
+const USER_COLS = ['email', 'nome', 'perfil', 'ativo', 'criado_em', 'criado_por'];
+const ABA_USUARIOS = 'USUARIOS';
+const ADMINS_INICIAIS = ['christian.camaqua@gmail.com'];
+
+function clientId_() { return prop_('GOOGLE_CLIENT_ID', CLIENT_ID_PADRAO); }
+
+function usuarioDoToken_(token) {
+  const cache = CacheService.getScriptCache();
+  const chave = 'tk_' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, token)).slice(0, 40);
+  const c = cache.get(chave);
+  if (c) return JSON.parse(c);
+  const r = UrlFetchApp.fetch('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(token), { muteHttpExceptions: true });
+  if (r.getResponseCode() !== 200) return null;
+  const t = JSON.parse(r.getContentText());
+  const agora = Math.floor(Date.now() / 1000);
+  if (t.aud !== clientId_() || String(t.email_verified) !== 'true' || Number(t.exp) < agora) return null;
+  const u = { email: String(t.email).toLowerCase(), nome: t.name || t.email };
+  cache.put(chave, JSON.stringify(u), Math.max(60, Math.min(600, Number(t.exp) - agora)));
+  return u;
+}
+
+function tabelaUsuarios_() {
+  const t = tabela_(ABA_USUARIOS, USER_COLS);
+  if (!t.dados.length) {
+    const agora = new Date().toISOString();
+    ADMINS_INICIAIS.forEach(email => { const r = t.cab.map(() => ''); r[t.ix.email] = email; r[t.ix.perfil] = 'admin'; r[t.ix.ativo] = 'sim'; r[t.ix.criado_em] = agora; r[t.ix.criado_por] = 'instalação'; t.dados.push(r); });
+    gravar_(t);
+  }
+  return t;
+}
+
+function perfilDe_(email) {
+  email = String(email || '').toLowerCase();
+  let dono = '';
+  try { dono = String(Session.getEffectiveUser().getEmail() || '').toLowerCase(); } catch (e) {}
+  if (email && email === dono) return 'admin';
+  const t = tabelaUsuarios_();
+  const r = t.dados.find(x => String(x[t.ix.email]).trim().toLowerCase() === email);
+  if (!r || String(r[t.ix.ativo]).toLowerCase() === 'não' || String(r[t.ix.ativo]).toLowerCase() === 'nao') return null;
+  const p = String(r[t.ix.perfil]).toLowerCase();
+  return NIVEL_[p] ? p : 'leitor';
+}
+
+function listarUsuarios_() {
+  const t = tabelaUsuarios_();
+  let dono = ''; try { dono = Session.getEffectiveUser().getEmail(); } catch (e) {}
+  return { ok: true, dono, usuarios: t.dados.map(r => Object.fromEntries(USER_COLS.map(c => [c, r[t.ix[c]] instanceof Date ? iso_(r[t.ix[c]]) : String(r[t.ix[c]] ?? '')]))) };
+}
+
+function salvarUsuario_(u, quem) {
+  const email = String(u.email || '').trim().toLowerCase();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Error('E-mail inválido.');
+  const perfil = NIVEL_[String(u.perfil || '').toLowerCase()] ? String(u.perfil).toLowerCase() : 'leitor';
+  const ativo = String(u.ativo || 'sim').toLowerCase() === 'não' ? 'não' : 'sim';
+  const t = tabelaUsuarios_();
+  let r = t.dados.find(x => String(x[t.ix.email]).trim().toLowerCase() === email);
+  const antes = r ? `${r[t.ix.perfil]}/${r[t.ix.ativo]}` : '';
+  if (!r) { r = t.cab.map(() => ''); r[t.ix.email] = email; r[t.ix.criado_em] = new Date().toISOString(); r[t.ix.criado_por] = quem; t.dados.push(r); }
+  if (u.nome !== undefined) r[t.ix.nome] = String(u.nome);
+  r[t.ix.perfil] = perfil; r[t.ix.ativo] = ativo;
+  gravar_(t);
+  log_(`Usuário ${email}: ${antes || 'novo'} → ${perfil}/${ativo} (por ${quem})`);
+  return Object.assign(listarUsuarios_(), { ok: true });
 }
 
 /** Lê uma aba como tabela, garantindo que as colunas pedidas existam (adiciona no fim). */

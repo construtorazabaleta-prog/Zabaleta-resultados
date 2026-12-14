@@ -1619,7 +1619,7 @@ td.c{text-align:center}
   <div class="rx-grp"><span class="rx-lbl">Obra</span><select class="rx-sel" id="rx-f-obra" onchange="rxRender()"></select></div>
   <div class="rx-grp" style="margin-left:auto">
     <span class="tpill" id="rx-cub-pill">CUB —</span>
-    <button class="mf" onclick="document.getElementById('rx-cfg').classList.toggle('open')">⚙ Conexão</button>
+    <span id="rx-conta" style="display:flex;gap:6px;align-items:center;font-size:11px;color:var(--t3)"></span>
   </div>
 </div>
 
@@ -1632,12 +1632,18 @@ td.c{text-align:center}
   <button class="mf" onclick="rxLimparConexao()">Usar dados de exemplo</button>
 </div>
 
-<div class="rx-demo" id="rx-demo" style="display:none">⚠ Sem conexão: aparece só o cadastro do Residencial Miguel Zabaleta e nada do que você alterar é gravado. Configure em ⚙ Conexão para ver e salvar os dados reais.</div>
+<div class="rx-box" id="rx-login" style="display:none;text-align:center;padding:22px">
+  <h4 style="font-size:16px;margin-bottom:6px">Entre com sua conta Google</h4>
+  <div class="sub" id="rx-login-msg" style="margin-bottom:14px">Só quem foi cadastrado pelo administrador vê e altera os dados do Raio-X.</div>
+  <div id="rx-login-btn" style="display:inline-block;min-height:44px"></div>
+</div>
+<div class="rx-demo" id="rx-demo" style="display:none">⚠ Sem login: aparece só o cadastro do Residencial Miguel Zabaleta e nada do que você alterar é gravado. Entre com o Google para ver e salvar os dados reais.</div>
 
 <div class="rx-nav" id="rx-nav">
   <button class="active" data-rxsec="dia" onclick="rxSec('dia')">Dia a dia</button>
   <button data-rxsec="fluxo" onclick="rxSec('fluxo')">Fluxo de caixa</button>
   <button data-rxsec="unid" onclick="rxSec('unid')">Unidades</button>
+  <button data-rxsec="usr" id="rx-nav-usr" onclick="rxSec('usr')" style="display:none">Usuários</button>
   <button data-rxsec="obra" onclick="rxSec('obra')">Planejamento da obra<span class="fase">fase 2</span></button>
   <button data-rxsec="receb" onclick="rxSec('receb')">Recebíveis e inadimplência<span class="fase">fase 3</span></button>
   <button data-rxsec="estoque" onclick="rxSec('estoque')">Estoque<span class="fase">fase 4</span></button>
@@ -1756,6 +1762,20 @@ td.c{text-align:center}
       <th>Empreend.</th><th>Unidade</th><th>Tipo</th><th style="text-align:right">Área priv.</th><th>Classificação</th><th>Cliente</th>
       <th style="text-align:right">Lançamento</th><th style="text-align:right">Tabela atual</th><th style="text-align:right">Venda</th><th style="text-align:right">A receber</th><th style="text-align:right">Vencido</th>
     </tr></thead><tbody id="rx-t-unid"></tbody></table></div></div>
+</div>
+
+<!-- USUÁRIOS -->
+<div id="rx-sec-usr" style="display:none">
+  <div class="rx-box"><h4>Quem acessa o Raio-X</h4>
+    <div class="sub">Leitor vê · Editor vê e altera · Admin também cadastra usuários. O dono da planilha (<span id="rx-usr-dono">—</span>) é sempre admin. A pessoa entra com a conta Google desse e-mail.</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:14px">
+      <input class="rx-in" id="rx-usr-email" placeholder="e-mail Google" style="min-width:240px">
+      <input class="rx-in" id="rx-usr-nome" placeholder="nome">
+      <select class="rx-in" id="rx-usr-perfil"><option value="leitor">Leitor</option><option value="editor">Editor</option><option value="admin">Admin</option></select>
+      <button class="mf active" onclick="rxUsrAdd()">+ Adicionar</button>
+    </div>
+    <div class="tw"><table><thead><tr><th>E-mail</th><th>Nome</th><th>Perfil</th><th>Ativo</th><th>Cadastrado</th><th></th></tr></thead><tbody id="rx-t-usr"><tr><td colspan="6" style="color:var(--t3)">Carregando…</td></tr></tbody></table></div>
+  </div>
 </div>
 
 <!-- PRÓXIMAS FASES -->
@@ -5131,33 +5151,74 @@ function rxFmtFull(x) {
 }
 
 // ── CARGA ──
+// ── Conexão com a planilha (login com Google) ──
+const RX_API = 'https://script.google.com/macros/s/AKfycbzO9C44vCebSpGp3ADPLl859tqwSUKWsvBySuvXtBEYwYpfYZzpYuuqjKClfgGCC0RC/exec';
+RX.token = (() => { try { return sessionStorage.getItem('rx_token') || ''; } catch (e) { return ''; } })();
+RX.usuario = null;
+function rxSetToken(t) { RX.token = t || ''; try { if (t) sessionStorage.setItem('rx_token', t); else sessionStorage.removeItem('rx_token'); } catch (e) {} }
+async function rxApi(acao, extra) {
+  const res = await fetch(RX_API, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, redirect: 'follow',
+    body: JSON.stringify(Object.assign({}, extra || {}, { acao, token: RX.token })) });
+  const j = await res.json();
+  if (!j.ok) { const e = new Error(j.erro || 'falha'); e.codigo = j.codigo; throw e; }
+  return j;
+}
+let rxGis = null;
+function rxGoogle() {
+  if (rxGis) return rxGis;
+  rxGis = rxApi('config').then(r => new Promise((ok, falha) => {
+    const iniciar = () => {
+      google.accounts.id.initialize({ client_id: r.dados.clientId, callback: rxAoEntrar, auto_select: true, cancel_on_tap_outside: false });
+      google.accounts.id.renderButton(document.getElementById('rx-login-btn'), { theme: 'outline', size: 'large', shape: 'pill', text: 'signin_with', locale: 'pt-BR', width: 260 });
+      ok();
+    };
+    if (window.google && google.accounts && google.accounts.id) return iniciar();
+    const sc = document.createElement('script'); sc.src = 'https://accounts.google.com/gsi/client'; sc.async = true;
+    sc.onload = iniciar; sc.onerror = () => falha(new Error('Não carregou o login do Google.'));
+    document.head.appendChild(sc);
+  }));
+  rxGis.catch(() => { rxGis = null; });
+  return rxGis;
+}
+function rxAoEntrar(resp) { if (resp && resp.credential) { rxSetToken(resp.credential); rxLoad(); } }
+function rxMostrarLogin(msg) {
+  document.getElementById('rx-login').style.display = '';
+  if (msg) document.getElementById('rx-login-msg').textContent = msg;
+  rxGoogle().then(() => { try { google.accounts.id.prompt(); } catch (e) {} }).catch(e => { document.getElementById('rx-login-msg').textContent = e.message; });
+}
+function rxSair() { rxSetToken(''); RX.usuario = null; try { google.accounts.id.disableAutoSelect(); } catch (e) {} rxLoad(); }
+function rxRenderConta() {
+  const el = document.getElementById('rx-conta'), u = RX.usuario;
+  el.innerHTML = u ? `<span title="${rxEsc(u.email)}">${rxEsc(u.nome || u.email)}</span><span class="tag ${u.perfil === 'leitor' ? 'tgray' : u.perfil === 'admin' ? 'ty' : 'tg'}">${rxEsc(u.perfil)}</span><button class="mf" onclick="rxSair()">Sair</button>`
+    : `<button class="mf active" onclick="rxMostrarLogin()">Entrar com Google</button>`;
+  document.getElementById('rx-nav-usr').style.display = u && u.perfil === 'admin' ? '' : 'none';
+}
+
 async function rxLoad() {
   RX.loaded = true;
-  const url = rxLS('rx_url'), key = rxLS('rx_key');
-  document.getElementById('rx-cfg-url').value = url || '';
-  document.getElementById('rx-cfg-user').value = rxLS('rx_user') || '';
   const st = document.getElementById('rx-status');
-  if (url && key) {
-    st.textContent = 'Buscando dados do Sienge...';
+  document.getElementById('rx-login').style.display = 'none';
+  if (RX.token) {
+    st.textContent = 'Buscando dados…';
     try {
-      const res = await fetch(url + (url.includes('?') ? '&' : '?') + 'key=' + encodeURIComponent(key));
-      const j = await res.json();
-      if (!j.ok) throw new Error(j.erro || 'resposta inválida');
+      const j = await rxApi('dados');
       rxIngest(j.cols, j.parcelas, j.cub);
       rxIngestUnid(j.unidades, j.histUnidades, j.empreendimentos, j.parcManuais, j.vmdMensal);
-      RX.demo = false; RX.atualizadoEm = j.atualizadoEm || '';
+      RX.demo = false; RX.atualizadoEm = j.atualizadoEm || ''; RX.usuario = j.usuario;
+      rxRenderConta(); rxPrepFiltros(); rxRender();
+      return;
     } catch (e) {
       console.error('[RX]', e);
-      rxDemo();
-      st.textContent = 'Falha na conexão (' + e.message + '). Mostrando exemplo.';
-      rxPrepFiltros(); rxRender();
+      RX.usuario = null;
+      if (e.codigo === 'AUTH') rxSetToken('');
+      rxDemo(); rxRenderConta(); rxPrepFiltros(); rxRender();
+      st.textContent = e.codigo === 'SEM_ACESSO' ? 'Sem acesso' : 'Falha: ' + e.message;
+      rxMostrarLogin(e.codigo === 'SEM_ACESSO' ? e.message + ' Ou entre com outra conta.' : e.codigo === 'AUTH' ? e.message : 'Não consegui ler a planilha (' + e.message + '). Tente entrar de novo.');
       return;
     }
-  } else {
-    rxDemo();
   }
-  rxPrepFiltros();
-  rxRender();
+  rxDemo(); rxRenderConta(); rxPrepFiltros(); rxRender();
+  rxMostrarLogin();
 }
 
 function rxIngest(cols, parcelas, cub) {
@@ -5231,7 +5292,7 @@ function rxSetUnidade(u) {
 function rxSec(s) {
   RX.sec = s;
   document.querySelectorAll('#rx-nav button').forEach(b => b.classList.toggle('active', b.dataset.rxsec === s));
-  ['dia','fluxo','unid','obra','receb','estoque','dre'].forEach(k => { document.getElementById('rx-sec-' + k).style.display = k === s ? '' : 'none'; });
+  ['dia','fluxo','unid','usr','obra','receb','estoque','dre'].forEach(k => { document.getElementById('rx-sec-' + k).style.display = k === s ? '' : 'none'; });
   rxRender();
 }
 function rxChart(id, cfg) {
@@ -5257,12 +5318,13 @@ function rxRender() {
   document.getElementById('rx-demo').style.display = RX.demo ? '' : 'none';
   const st = document.getElementById('rx-status');
   if (!RX.demo) st.textContent = 'Sienge · atualizado em ' + (RX.atualizadoEm ? new Date(RX.atualizadoEm).toLocaleString('pt-BR') : '—');
-  else if (!st.textContent.startsWith('Falha')) st.textContent = 'Sem conexão';
+  else if (!/^(Falha|Sem acesso)/.test(st.textContent)) st.textContent = 'Sem login';
   document.getElementById('rx-cub-pill').innerHTML = RX.cubAtual
     ? `CUB <b>${RX.cubAtual.toLocaleString('pt-BR', {minimumFractionDigits: 2})}</b> · ${rxMesLbl(RX.cubAtualMes)}` : 'CUB —';
   if (RX.sec === 'dia') rxRenderDia();
   if (RX.sec === 'fluxo') rxRenderFluxo();
   if (RX.sec === 'unid') rxRenderUnid();
+  if (RX.sec === 'usr') rxRenderUsr();
 }
 
 function rxRenderDia() {
@@ -5556,15 +5618,12 @@ function rxLerInput(k, id) {
 // ── gravação (servidor + aplicação local) ──
 async function rxPost(payload) {
   if (RX.demo) return { ok: true, demo: true };
-  const url = rxLS('rx_url'), ek = rxLS('rx_editkey');
-  if (!ek) throw new Error('Para editar, preencha "Seu nome" e a "Chave de edição" em ⚙ Conexão.');
-  const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify(Object.assign({ editKey: ek, quem: rxLS('rx_user') || '' }, payload)) });
-  const j = await res.json();
-  if (!j.ok) throw new Error(j.erro || 'falha ao salvar');
-  return j;
+  if (!RX.usuario) throw new Error('Entre com o Google para salvar.');
+  if (RX.usuario.perfil === 'leitor') throw new Error('Seu acesso é só de leitura.');
+  try { return await rxApi(payload.acao, payload); }
+  catch (e) { if (e.codigo === 'AUTH') { rxSetToken(''); rxMostrarLogin(e.message); } throw e; }
 }
-function rxQuem() { return rxLS('rx_user') || (RX.demo ? 'exemplo' : 'sem nome'); }
+function rxQuem() { return RX.usuario ? RX.usuario.email : (RX.demo ? 'exemplo' : 'sem nome'); }
 function rxHistLocal(uid, emp, un, campo, de, para) {
   RX.histUnid.push({ data: new Date().toISOString(), uid, empreendimento: emp, unidade: un, campo, de: String(de ?? ''), para: String(para ?? ''), quem: rxQuem() });
 }
@@ -5589,7 +5648,7 @@ async function rxSalvarUnid(itens, msgOk) {
       });
     });
     rxRebuildRows();
-    rxToast((msgOk || 'Salvo') + (RX.demo ? ' (sem conexão, não grava)' : '') + (j.ignorados && j.ignorados.length ? ` · ${j.ignorados.length} ignorado(s)` : ''));
+    rxToast((msgOk || 'Salvo') + (RX.demo ? ' (sem login, não grava)' : '') + (j.ignorados && j.ignorados.length ? ` · ${j.ignorados.length} ignorado(s)` : ''));
     rxRender();
     return n;
   } catch (e) { rxToast('⚠ ' + e.message, 6000); return -1; }
@@ -5612,7 +5671,7 @@ async function rxSalvarParcelas(ops, msgOk) {
       }
     });
     rxRebuildRows();
-    rxToast((msgOk || 'Parcelas salvas') + (RX.demo ? ' (sem conexão, não grava)' : ''));
+    rxToast((msgOk || 'Parcelas salvas') + (RX.demo ? ' (sem login, não grava)' : ''));
     rxRender();
   } catch (e) { rxToast('⚠ ' + e.message, 6000); }
 }
@@ -5673,7 +5732,7 @@ async function rxSalvarEmp() {
     await rxPost({ acao: 'empreendimento', empreendimento: nome, campos });
     const e = RX.emps[nome] || (RX.emps[nome] = { empreendimento: nome });
     Object.keys(campos).forEach(k => { if (String(e[k] || '') !== campos[k]) rxHistLocal('', nome, '(empreendimento)', k, e[k], campos[k]); e[k] = campos[k]; });
-    rxToast('Empreendimento salvo' + (RX.demo ? ' (sem conexão, não grava)' : ''));
+    rxToast('Empreendimento salvo' + (RX.demo ? ' (sem login, não grava)' : ''));
     rxRender();
   } catch (err) { rxToast('⚠ ' + err.message, 6000); }
 }
@@ -6012,6 +6071,38 @@ function rxVincValor(boxUid) {
   const v = document.getElementById('rx-vv-' + boxUid).value;
   rxSalvarUnid([{ uid: boxUid, campos: { valor_vinculo: v === '' ? '' : Number(v) } }], 'Valor do vínculo salvo');
 }
+
+// ── USUÁRIOS (admin) ──
+async function rxRenderUsr(forcar) {
+  if (!RX.usuario || RX.usuario.perfil !== 'admin') { document.getElementById('rx-t-usr').innerHTML = '<tr><td colspan="6" style="color:var(--t3)">Só administradores.</td></tr>'; return; }
+  if (!RX.usrLista || forcar) {
+    try { const j = await rxApi('usuarios_listar'); RX.usrLista = j.usuarios; RX.usrDono = j.dono; }
+    catch (e) { document.getElementById('rx-t-usr').innerHTML = `<tr><td colspan="6" class="dn">${rxEsc(e.message)}</td></tr>`; return; }
+  }
+  document.getElementById('rx-usr-dono').textContent = RX.usrDono || '—';
+  const sel = (id, v, ops) => `<select class="rx-in" id="${id}">${ops.map(([k, r]) => `<option value="${k}"${String(v).toLowerCase() === k ? ' selected' : ''}>${r}</option>`).join('')}</select>`;
+  document.getElementById('rx-t-usr').innerHTML = RX.usrLista.length ? RX.usrLista.map((u, i) => `<tr><td style="color:var(--t)">${rxEsc(u.email)}</td>
+      <td><input class="rx-in" id="rx-u-n-${i}" value="${rxEsc(u.nome)}"></td>
+      <td>${sel('rx-u-p-' + i, u.perfil, [['leitor', 'Leitor'], ['editor', 'Editor'], ['admin', 'Admin']])}</td>
+      <td>${sel('rx-u-a-' + i, u.ativo || 'sim', [['sim', 'Sim'], ['não', 'Não']])}</td>
+      <td style="color:var(--t3)">${rxEsc(String(u.criado_em).slice(0, 10))} ${rxEsc(u.criado_por)}</td>
+      <td><button class="mf" onclick="rxUsrSalvar(${i})">Salvar</button></td></tr>`).join('')
+    : '<tr><td colspan="6" style="color:var(--t3)">Nenhum usuário.</td></tr>';
+}
+async function rxUsrSalvarObj(u, msg) {
+  try { const j = await rxApi('usuarios_salvar', { usuario: u }); RX.usrLista = j.usuarios; rxToast(msg); rxRenderUsr(); }
+  catch (e) { rxToast('⚠ ' + e.message, 6000); }
+}
+function rxUsrSalvar(i) {
+  const u = RX.usrLista[i];
+  rxUsrSalvarObj({ email: u.email, nome: document.getElementById('rx-u-n-' + i).value, perfil: document.getElementById('rx-u-p-' + i).value, ativo: document.getElementById('rx-u-a-' + i).value }, `${u.email} atualizado`);
+}
+function rxUsrAdd() {
+  const email = document.getElementById('rx-usr-email').value.trim();
+  if (!email) { rxToast('Informe o e-mail.'); return; }
+  rxUsrSalvarObj({ email, nome: document.getElementById('rx-usr-nome').value.trim(), perfil: document.getElementById('rx-usr-perfil').value, ativo: 'sim' }, `${email} adicionado`)
+    .then(() => { document.getElementById('rx-usr-email').value = ''; document.getElementById('rx-usr-nome').value = ''; });
+}
 // ── VMD mês a mês ──
 async function rxSalvarVmd(itens, msgOk) {
   try {
@@ -6030,7 +6121,7 @@ async function rxSalvarVmd(itens, msgOk) {
       const u = rxUnidPorUid(uid), ult = RX.vmdM.filter(v => String(v.uid) === uid).sort((a, b) => b.mes.localeCompare(a.mes))[0];
       u.vmd_valor = rxNum(ult.valor); u.vmd = u.vmd_valor > 0 ? 'sim' : 'não';
     });
-    rxToast((msgOk || `VMD lançado em ${tocadas.size} unidade(s)`) + (RX.demo ? ' (sem conexão, não grava)' : ''));
+    rxToast((msgOk || `VMD lançado em ${tocadas.size} unidade(s)`) + (RX.demo ? ' (sem login, não grava)' : ''));
     rxRender();
   } catch (e) { rxToast('⚠ ' + e.message, 6000); }
 }
