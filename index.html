@@ -1646,7 +1646,7 @@ td.c{text-align:center}
   <button data-rxsec="usr" id="rx-nav-usr" onclick="rxSec('usr')" style="display:none">Usuários</button>
   <button data-rxsec="obra" onclick="rxSec('obra')">Planejamento da obra<span class="fase">fase 2</span></button>
   <button data-rxsec="receb" onclick="rxSec('receb')">Recebíveis e inadimplência<span class="fase">fase 3</span></button>
-  <button data-rxsec="estoque" onclick="rxSec('estoque')">Estoque<span class="fase">fase 4</span></button>
+  <button data-rxsec="estoque" onclick="rxSec('estoque')">Estoque</button>
   <button data-rxsec="dre" onclick="rxSec('dre')">DRE, BP e viabilidade<span class="fase">fase 5</span></button>
 </div>
 
@@ -1787,8 +1787,21 @@ td.c{text-align:center}
   <ul style="text-align:left;display:inline-block"><li>Por etapa: orçado no Sienge → comprometido (pedidos e contratos) → realizado → saldo disponível</li><li>Quanto cada etapa pode gastar no mês</li><li>Calculadora: à vista x parcelado x antecipado contra o custo do dinheiro</li></ul></div></div>
 <div id="rx-sec-receb" style="display:none" class="rx-futuro"><div class="empty"><span class="empty-icon">📈</span><b>Recebíveis e inadimplência</b> · fase 3
   <ul style="text-align:left;display:inline-block"><li>Carteira a receber por empreendimento</li><li>Inadimplência +30, +60 e +90 dias, com a lista de clientes</li><li>Evolução do plano empresário</li></ul></div></div>
-<div id="rx-sec-estoque" style="display:none" class="rx-futuro"><div class="empty"><span class="empty-icon">🏢</span><b>Estoque</b> · fase 4
-  <ul style="text-align:left;display:inline-block"><li>Valor do estoque por empreendimento</li><li>Custos de carregar o estoque e custo financeiro</li></ul></div></div>
+<div id="rx-sec-estoque" style="display:none">
+  <div class="krow" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr))">
+    <div class="card no-click"><div class="klbl">Unidades em estoque</div><div class="kval" id="rx-e-k-n">—</div><div class="ksub" id="rx-e-k-n-s"></div></div>
+    <div class="card green no-click"><div class="klbl">Valor de tabela</div><div class="kval" id="rx-e-k-v">—</div><div class="ksub" id="rx-e-k-v-s"></div></div>
+    <div class="card no-click"><div class="klbl">R$ / m² médio</div><div class="kval" id="rx-e-k-m2">—</div><div class="ksub" id="rx-e-k-m2-s"></div></div>
+    <div class="card no-click"><div class="klbl">Valorização média</div><div class="kval" id="rx-e-k-val">—</div><div class="ksub" id="rx-e-k-val-s"></div></div>
+    <div class="card red no-click"><div class="klbl">VMD sobre o estoque</div><div class="kval" id="rx-e-k-vmd">—</div><div class="ksub" id="rx-e-k-vmd-s"></div></div>
+    <div class="card no-click"><div class="klbl">Imóveis de dação</div><div class="kval" id="rx-e-k-dac">—</div><div class="ksub" id="rx-e-k-dac-s"></div></div>
+  </div>
+  <div class="rx-demo" id="rx-e-aviso" style="display:none"></div>
+  <div class="rx-box"><h4>Por empreendimento</h4><div class="sub">Estoque = unidades disponíveis (em lançamento ou estoque). Valor pela tabela atual; sem tabela, usa o valor de lançamento.</div>
+    <div class="tw"><table><thead><tr><th>Empreendimento</th><th style="text-align:right">Em lançamento</th><th style="text-align:right">Estoque</th><th style="text-align:right">Valor de tabela</th><th style="text-align:right">R$/m²</th><th style="text-align:right">Valorização</th><th style="text-align:right">VMD</th><th style="text-align:right">Boxes livres</th><th style="text-align:right">Sem tabela</th></tr></thead><tbody id="rx-t-est-emp"></tbody></table></div></div>
+  <div class="rx-box"><h4>Unidades em estoque</h4><div class="sub">Clique para abrir a ficha.</div>
+    <div class="tw"><table><thead><tr><th>Empreendimento</th><th>Unidade</th><th>Tipo</th><th style="text-align:right">Área</th><th style="text-align:right">Tabela</th><th style="text-align:right">R$/m²</th><th style="text-align:right">Valorização</th><th style="text-align:right">Meses no estoque</th><th style="text-align:right">VMD</th></tr></thead><tbody id="rx-t-est"></tbody></table></div></div>
+</div>
 <div id="rx-sec-dre" style="display:none" class="rx-futuro"><div class="empty"><span class="empty-icon">📊</span><b>DRE, BP e viabilidade</b> · fase 5
   <ul style="text-align:left;display:inline-block"><li>DRE gerencial mensal por obra e consolidado</li><li>BP gerencial: saldo de abertura + resultado mês a mês</li><li>Viabilidade x orçado x realizado</li></ul></div></div>
 
@@ -5329,6 +5342,7 @@ function rxRender() {
   if (RX.sec === 'fluxo') rxRenderFluxo();
   if (RX.sec === 'unid') rxRenderUnid();
   if (RX.sec === 'usr') rxRenderUsr();
+  if (RX.sec === 'estoque') rxRenderEstoque();
 }
 
 function rxRenderDia() {
@@ -6085,6 +6099,52 @@ function rxVincValor(boxUid) {
   rxSalvarUnid([{ uid: boxUid, campos: { valor_vinculo: v === '' ? '' : Number(v) } }], 'Valor do vínculo salvo');
 }
 
+
+// ── ESTOQUE (a partir do cadastro de unidades) ──
+function rxRenderEstoque() {
+  const hoje = rxIso(new Date());
+  const disp = u => ['em lançamento', 'estoque'].includes(rxDims(u, hoje).com);
+  const tab = u => rxNum(u.valor_tabela) || rxNum(u.valor_lancamento);
+  const est = RX.unidades.filter(u => !rxIsBox(u) && !rxIsDacao(u) && disp(u));
+  const boxesLivres = RX.unidades.filter(u => rxIsBox(u) && !u.vinculada_a && disp(u));
+  const dac = RX.unidades.filter(u => rxIsDacao(u) && disp(u));
+  const soma = (a, f) => a.reduce((s, x) => s + f(x), 0);
+  const conv = v => rxConv(v, hoje);
+  const comArea = est.filter(u => rxNum(u.area_privativa) && tab(u));
+  const m2 = comArea.length ? soma(comArea, tab) / soma(comArea, u => rxNum(u.area_privativa)) : 0;
+  const vals = est.map(rxValoriz).filter(Boolean);
+  const semTab = est.filter(u => !tab(u));
+  const vmd = est.filter(u => rxDims(u, hoje).vmd === 'c/ vmd');
+  const set = (id, v, sub) => { document.getElementById(id).textContent = v; if (sub !== undefined) document.getElementById(id + '-s').textContent = sub; };
+  set('rx-e-k-n', est.length, `${est.filter(u => rxDims(u, hoje).com === 'em lançamento').length} em lançamento · + ${boxesLivres.length} box(es) livre(s)`);
+  set('rx-e-k-v', rxFmt(conv(soma(est, tab))), `boxes livres ${rxFmt(conv(soma(boxesLivres, tab)))}`);
+  set('rx-e-k-m2', m2 ? rxFmtFull(conv(m2)) : '—', `${comArea.length} unidade(s) com área e valor`);
+  set('rx-e-k-val', vals.length ? rxPct(vals.reduce((s, v) => s + v.nom, 0) / vals.length) : '—', vals.length ? `acima do CUB ${rxPct(vals.reduce((s, v) => s + v.real, 0) / vals.length)} · ${vals.length} unid.` : 'precisa de lançamento e tabela');
+  set('rx-e-k-vmd', rxFmt(conv(soma(vmd, u => rxNum(u.vmd_valor)))), `${vmd.length} unidade(s) do estoque com VMD`);
+  set('rx-e-k-dac', dac.length, dac.length ? `${rxFmt(conv(soma(dac, u => tab(u) || rxNum(u.valor_dacao))))} · custo ${rxFmt(soma(dac, u => rxNum(u.custo_mensal)))}/mês` : 'nenhum em estoque');
+  const av = document.getElementById('rx-e-aviso');
+  av.style.display = semTab.length ? '' : 'none';
+  av.textContent = semTab.length ? `⚠ ${semTab.length} unidade(s) em estoque sem valor de tabela nem de lançamento: elas entram na contagem mas não no valor. Preencha em Unidades (dá para selecionar várias e preencher de uma vez).` : '';
+  const emps = [...new Set(est.concat(boxesLivres).map(u => u.empreendimento))].sort();
+  document.getElementById('rx-t-est-emp').innerHTML = emps.length ? emps.map(e => {
+    const l = est.filter(u => u.empreendimento === e), ca = l.filter(u => rxNum(u.area_privativa) && tab(u));
+    const vv = l.map(rxValoriz).filter(Boolean), bl = boxesLivres.filter(u => u.empreendimento === e);
+    return `<tr><td style="color:var(--t)">${rxEsc(e)}</td><td class="r">${l.filter(u => rxDims(u, hoje).com === 'em lançamento').length}</td><td class="r">${l.filter(u => rxDims(u, hoje).com === 'estoque').length}</td>
+      <td class="r">${rxFmtFull(conv(soma(l, tab)))}</td><td class="r">${ca.length ? rxFmtFull(conv(soma(ca, tab) / soma(ca, u => rxNum(u.area_privativa)))) : '—'}</td>
+      <td class="r">${vv.length ? rxPct(vv.reduce((s, v) => s + v.nom, 0) / vv.length) : '—'}</td><td class="r">${rxFmtFull(conv(soma(l.filter(u => rxDims(u, hoje).vmd === 'c/ vmd'), u => rxNum(u.vmd_valor))))}</td>
+      <td class="r">${bl.length}</td><td class="r ${l.filter(u => !tab(u)).length ? 'am' : ''}">${l.filter(u => !tab(u)).length}</td></tr>`;
+  }).join('') : '<tr><td colspan="9" style="color:var(--t3)">Nenhuma unidade disponível.</td></tr>';
+  const ord = (a, b) => String(a.empreendimento).localeCompare(String(b.empreendimento)) || String(a.unidade).localeCompare(String(b.unidade), 'pt-BR', { numeric: true });
+  document.getElementById('rx-t-est').innerHTML = est.concat(dac).sort(ord).map(u => {
+    const e = RX.emps[u.empreendimento] || {}, lanc = String(e.data_lancamento || '').slice(0, 10);
+    const meses = lanc ? Math.max(0, Math.round((new Date(hoje) - new Date(lanc)) / (864e5 * 30.44))) : null;
+    const v = rxValoriz(u), t = tab(u), a = rxNum(u.area_privativa);
+    return `<tr style="cursor:pointer" onclick="rxAbrirUnid('${rxEsc(u.uid)}')"><td>${rxEsc(u.empreendimento)}</td><td><b style="color:var(--t)">${rxEsc(u.unidade)}</b>${rxIsDacao(u) ? ' <span class="tag ty">dação</span>' : ''}</td><td style="color:var(--t3)">${rxEsc(u.tipo)}</td>
+      <td class="r">${a ? a.toLocaleString('pt-BR', { maximumFractionDigits: 2 }) + ' m²' : '—'}</td><td class="r">${t ? rxFmtFull(conv(t)) + (rxNum(u.valor_tabela) ? '' : ' <span style="color:var(--t3);font-size:10px">(lanç.)</span>') : '<span class="am">sem valor</span>'}</td>
+      <td class="r">${t && a ? rxFmtFull(conv(t / a)) : '—'}</td><td class="r ${v ? (v.nom >= 0 ? 'up' : 'dn') : ''}">${v ? rxPct(v.nom) : '—'}</td><td class="r">${meses === null ? '—' : meses}</td>
+      <td class="r">${rxNum(u.vmd_valor) ? rxFmtFull(conv(rxNum(u.vmd_valor))) : '—'}</td></tr>`;
+  }).join('') || '<tr><td colspan="9" style="color:var(--t3)">Nenhuma unidade em estoque.</td></tr>';
+}
 // ── USUÁRIOS (admin) ──
 async function rxRenderUsr(forcar) {
   if (!RX.usuario || RX.usuario.perfil !== 'admin') { document.getElementById('rx-t-usr').innerHTML = '<tr><td colspan="6" style="color:var(--t3)">Só administradores.</td></tr>'; return; }
