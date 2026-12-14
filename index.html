@@ -1698,6 +1698,8 @@ td.c{text-align:center}
   .rx-u-tags .tag{font-size:9px;padding:1px 5px}
   .rx-bulk{position:sticky;top:58px;z-index:30;display:none;align-items:center;gap:8px;flex-wrap:wrap;background:var(--bg3);border:1px solid var(--gold);border-radius:8px;padding:10px 14px;margin-bottom:12px;box-shadow:0 6px 20px rgba(0,0,0,.35)}
   .rx-bulk.on{display:flex}
+  .rx-grade td{padding:4px 8px}.rx-grade .rx-in{width:100%;min-width:110px}.rx-grade td.mud .rx-in{border-color:var(--gold);background:rgba(212,175,55,.12)}
+  .rx-grade th .mf{padding:1px 6px;font-size:10px;margin-left:4px}
   .rx-in{font-size:12px;background:var(--bg3);border:1px solid var(--b2);border-radius:4px;color:var(--t);padding:5px 8px;font-family:inherit}
   .rx-in:disabled{opacity:.5}
   .rx-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px 14px;margin-bottom:14px}
@@ -1755,9 +1757,11 @@ td.c{text-align:center}
     <select class="rx-in" id="rx-u-bulk-campo" onchange="rxBulkCampo()"></select>
     <span id="rx-u-bulk-valor"></span>
     <button class="mf active" onclick="rxBulkAplicar()">Aplicar nas selecionadas</button>
+    <button class="mf" onclick="rxGradeAbrir()" title="Abre só as selecionadas numa tabela, com um campo por coluna, para digitar um valor diferente em cada unidade">✎ Editar uma a uma em tabela</button>
     <button class="mf" onclick="RX.sel.clear();rxRender()">Limpar seleção</button>
   </div>
 
+  <div class="rx-modal" id="rx-g-modal" onclick="if (event.target === this) rxGradeFechar()"><div class="rx-box rx-modal-box" id="rx-g-box" style="max-width:1100px"></div></div>
   <div class="rx-modal" id="rx-u-modal" onclick="if (event.target === this) rxFecharFicha()"><div class="rx-box rx-modal-box" id="rx-u-ficha"></div></div>
 
   <div class="rx-box"><h4>Unidades</h4><div class="sub" id="rx-u-sub">Marque as caixas para alterar várias de uma vez. Clique na linha para abrir a ficha.</div>
@@ -5758,6 +5762,130 @@ async function rxBulkAplicar() {
   if (!confirm(`Alterar "${RX_CAMPOS[k].rot}" para "${rotV}" em ${ok.length} unidade(s)?` + (ok.length < alvo.length ? `\n${alvo.length - ok.length} selecionada(s) ${motivo} serão ignoradas.` : ''))) return;
   const n = await rxSalvarUnid(ok.map(u => ({ uid: u.uid, campos: { [k]: v } })), `${ok.length} unidade(s) atualizada(s)`);
   if (n >= 0) RX.sel.clear(), rxRender();
+}
+
+// ── edição em tabela: só as selecionadas, um campo por coluna, valor diferente em cada linha ──
+const RX_GRADE_VMD = '__vmd';
+function rxGradeCampos() {
+  return [[RX_GRADE_VMD, 'VMD do mês']].concat(Object.keys(RX_CAMPOS).filter(k => k !== 'unidade').map(k => [k, RX_CAMPOS[k].rot]));
+}
+function rxGradeRot(k) { return k === RX_GRADE_VMD ? 'VMD ' + rxMesLbl(RX.grade.mes) : RX_CAMPOS[k].rot; }
+function rxGradeAbrir() {
+  const campoBarra = document.getElementById('rx-u-bulk-campo').value;
+  const k0 = campoBarra === 'vmd_valor' || campoBarra === 'vmd' ? RX_GRADE_VMD : campoBarra;
+  RX.grade = { cols: [k0], mes: rxIso(new Date()).slice(0, 7), ed: {} };
+  rxGradeRender();
+  const m = document.getElementById('rx-g-modal'); m.classList.add('on'); document.body.style.overflow = 'hidden';
+  setTimeout(() => { const i = m.querySelector('.rx-g-in'); if (i) i.focus(); }, 50);
+}
+function rxGradeFechar(forcar) {
+  rxGradeLer();
+  const n = rxGradeMudancas().n;
+  if (!forcar && n && !confirm(`Há ${n} alteração(ões) não salvas. Fechar mesmo assim?`)) return;
+  document.getElementById('rx-g-modal').classList.remove('on'); document.body.style.overflow = ''; RX.grade = null;
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && RX.grade && document.getElementById('rx-g-modal').classList.contains('on')) rxGradeFechar(); });
+function rxGradeUnids() {
+  return RX.unidades.filter(u => RX.sel.has(String(u.uid)))
+    .sort((a, b) => String(a.empreendimento).localeCompare(String(b.empreendimento)) || rxIsBox(a) - rxIsBox(b) || String(a.unidade).localeCompare(String(b.unidade), 'pt-BR', { numeric: true }));
+}
+function rxGradeVmdDe(uid, mes) {
+  return (RX.vmdM || []).filter(v => String(v.uid) === String(uid) && v.mes <= mes).sort((a, b) => b.mes.localeCompare(a.mes))[0];
+}
+/** valor original da célula (o que aparece ao abrir) */
+function rxGradeOrig(u, k) {
+  if (k === RX_GRADE_VMD) { const ult = rxGradeVmdDe(u.uid, RX.grade.mes); return ult ? rxNum(ult.valor) : (rxNum(u.vmd_valor) || ''); }
+  return u[k] ?? '';
+}
+function rxGradeNorm(k, v) {
+  if (k === RX_GRADE_VMD || (RX_CAMPOS[k] && RX_CAMPOS[k].tipo === 'num')) return v === '' || v === null || v === undefined ? '' : String(rxNum(v));
+  if (RX_CAMPOS[k] && RX_CAMPOS[k].tipo === 'data') return String(v || '').slice(0, 10);
+  if (RX_CAMPOS[k] && RX_CAMPOS[k].tipo === 'sel') return String(v ?? '').toLowerCase();
+  return String(v ?? '');
+}
+function rxGradeLer() {
+  if (!RX.grade) return;
+  document.querySelectorAll('#rx-g-box .rx-g-in').forEach(el => {
+    const k = el.dataset.k, v = el.value;
+    RX.grade.ed[el.dataset.uid + '|' + k] = k === RX_GRADE_VMD || RX_CAMPOS[k].tipo === 'num' ? (v === '' ? '' : Number(v)) : v;
+  });
+}
+function rxGradeMudancas() {
+  const unid = {}, vmd = []; let n = 0;
+  rxGradeUnids().forEach(u => RX.grade.cols.forEach(k => {
+    const key = u.uid + '|' + k; if (!(key in RX.grade.ed)) return;
+    const v = RX.grade.ed[key];
+    if (rxGradeNorm(k, v) === rxGradeNorm(k, rxGradeOrig(u, k))) return;
+    if (k === RX_GRADE_VMD) { if (v !== '') { vmd.push({ uid: u.uid, mes: RX.grade.mes, valor: Number(v) }); n++; } return; }
+    (unid[u.uid] = unid[u.uid] || { uid: u.uid, campos: {} }).campos[k] = v; n++;
+  }));
+  return { unid: Object.values(unid), vmd, n };
+}
+function rxGradeTravada(u, k) {
+  if (k === RX_GRADE_VMD) return '';
+  if (RX_CAMPOS[k].soManual && !rxManual(u)) return 'Vem do Sienge';
+  if ((k === 'vinculada_a' || k === 'valor_vinculo') && !rxIsBox(u)) return 'Só para box/vaga';
+  return '';
+}
+function rxGradeRender() {
+  const g = RX.grade, lista = rxGradeUnids(), el = document.getElementById('rx-g-box');
+  const opts = rxGradeCampos().filter(([k]) => !g.cols.includes(k));
+  const temVmd = g.cols.includes(RX_GRADE_VMD);
+  const cel = (u, k, r, c) => {
+    const key = u.uid + '|' + k, val = key in g.ed ? g.ed[key] : rxGradeOrig(u, k), trava = rxGradeTravada(u, k);
+    const mud = !trava && key in g.ed && rxGradeNorm(k, g.ed[key]) !== rxGradeNorm(k, rxGradeOrig(u, k));
+    const id = `rx-g-${r}-${c}`;
+    let h = k === RX_GRADE_VMD
+      ? `<input type="number" step="0.01" class="rx-in" id="${id}" value="${val === '' ? '' : rxNum(val)}" style="text-align:right">`
+      : rxInput(k, val, id, !!trava, u.empreendimento);
+    h = h.replace(/class="rx-in"/, `class="rx-in rx-g-in" data-uid="${rxEsc(u.uid)}" data-k="${k}" data-r="${r}" data-c="${c}"${trava ? ` title="${trava}"` : ''}`);
+    return `<td class="${mud ? 'mud' : ''}">${h}</td>`;
+  };
+  el.innerHTML = `<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+      <h4 style="margin:0">Editar ${lista.length} unidade(s) em tabela</h4>
+      ${temVmd ? `<label style="font-size:11px;color:var(--t3)">Mês do VMD <input type="month" class="rx-in" id="rx-g-mes" value="${g.mes}" onchange="rxGradeMes(this.value)"></label>` : ''}
+      <select class="rx-in" id="rx-g-add" onchange="rxGradeCol(this.value)"><option value="">+ adicionar coluna…</option>${opts.map(([k, r]) => `<option value="${k}">${rxEsc(r)}</option>`).join('')}</select>
+      <button class="mf" style="margin-left:auto" onclick="rxGradeFechar()">✕ fechar</button></div>
+    <div style="font-size:11px;color:var(--t3);margin-bottom:8px">Só os campos das colunas são alterados. Enter desce para a próxima unidade · ⇣ copia o valor da 1ª linha para todas · células alteradas ficam em destaque e só elas são salvas.</div>
+    <div class="tw" style="max-height:60vh;overflow:auto"><table class="rx-grade"><thead><tr><th>Empreend.</th><th>Unidade</th><th>Cliente</th>
+      ${g.cols.map((k, c) => `<th>${rxEsc(rxGradeRot(k))}<button class="mf" title="Copiar o valor da 1ª linha para todas" onclick="rxGradeCopiar(${c})">⇣</button>${g.cols.length > 1 ? `<button class="mf" title="Tirar coluna" onclick="rxGradeTirar(${c})">×</button>` : ''}</th>`).join('')}</tr></thead><tbody>
+    ${lista.map((u, r) => `<tr${rxIsBox(u) ? ' class="rx-acc"' : ''}><td>${rxEsc(u.empreendimento)}</td><td><b style="color:var(--t)">${rxEsc(u.unidade)}</b></td><td style="color:var(--t3)">${rxEsc(u.cliente || '')}</td>${g.cols.map((k, c) => cel(u, k, r, c)).join('')}</tr>`).join('')}
+    </tbody></table></div>
+    <div style="display:flex;align-items:center;gap:10px;margin-top:12px"><span id="rx-g-n" style="font-size:12px;color:var(--t3)"></span>
+      <button class="mf" style="margin-left:auto" onclick="rxGradeFechar()">Cancelar</button>
+      <button class="mf active" onclick="rxGradeSalvar()">Salvar alterações</button></div>`;
+  el.querySelectorAll('.rx-g-in').forEach(i => {
+    const ev = i.tagName === 'SELECT' ? 'change' : 'input';
+    i.addEventListener(ev, () => { rxGradeLer(); const u = rxUnidPorUid(i.dataset.uid), k = i.dataset.k;
+      i.parentElement.classList.toggle('mud', rxGradeNorm(k, RX.grade.ed[i.dataset.uid + '|' + k]) !== rxGradeNorm(k, rxGradeOrig(u, k))); rxGradeConta(); });
+    i.addEventListener('keydown', e => {
+      if (e.key !== 'Enter') return; e.preventDefault();
+      const prox = document.getElementById(`rx-g-${Number(i.dataset.r) + (e.shiftKey ? -1 : 1)}-${i.dataset.c}`);
+      if (prox) { prox.focus(); if (prox.select) prox.select(); }
+    });
+  });
+  rxGradeConta();
+}
+function rxGradeConta() { const n = rxGradeMudancas().n, el = document.getElementById('rx-g-n'); if (el) el.textContent = n ? `${n} alteração(ões) para salvar` : 'Nenhuma alteração ainda'; }
+function rxGradeCol(k) { if (!k) return; rxGradeLer(); RX.grade.cols.push(k); rxGradeRender(); }
+function rxGradeTirar(c) { rxGradeLer(); RX.grade.cols.splice(c, 1); rxGradeRender(); }
+function rxGradeMes(m) {
+  rxGradeLer(); Object.keys(RX.grade.ed).forEach(key => { if (key.endsWith('|' + RX_GRADE_VMD)) delete RX.grade.ed[key]; });
+  RX.grade.mes = m; rxGradeRender();
+}
+function rxGradeCopiar(c) {
+  const ins = [...document.querySelectorAll(`#rx-g-box .rx-g-in[data-c="${c}"]`)];
+  if (!ins.length) return;
+  ins.slice(1).forEach(i => { if (!i.disabled) i.value = ins[0].value; });
+  rxGradeLer(); rxGradeRender();
+}
+async function rxGradeSalvar() {
+  rxGradeLer();
+  const { unid, vmd, n } = rxGradeMudancas();
+  if (!n) { rxToast('Nenhuma alteração para salvar.'); return; }
+  if (unid.length) { const r = await rxSalvarUnid(unid, `${unid.length} unidade(s) atualizada(s)`); if (r < 0) return; }
+  if (vmd.length) await rxSalvarVmd(vmd, `VMD de ${rxMesLbl(RX.grade.mes)} lançado em ${vmd.length} unidade(s)`);
+  RX.grade.ed = {}; rxGradeRender();
 }
 
 // ── empreendimento (lançamento / habite-se) ──
