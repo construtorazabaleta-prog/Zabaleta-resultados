@@ -1709,7 +1709,7 @@ td.c{text-align:center}
     <div class="card no-click"><div class="klbl">Unidades</div><div class="kval" id="rx-u-k-tot">—</div><div class="ksub" id="rx-u-k-tot-s"></div></div>
     <div class="card green no-click"><div class="klbl">Vendidas</div><div class="kval" id="rx-u-k-vend">—</div><div class="ksub" id="rx-u-k-vend-s"></div></div>
     <div class="card no-click"><div class="klbl">Lançamento + estoque</div><div class="kval" id="rx-u-k-est">—</div><div class="ksub" id="rx-u-k-est-s"></div></div>
-    <div class="card no-click"><div class="klbl">Permutas</div><div class="kval" id="rx-u-k-perm">—</div><div class="ksub" id="rx-u-k-perm-s"></div></div>
+    <div class="card no-click"><div class="klbl">Permuta · Retir. lucro · Patrim.</div><div class="kval" id="rx-u-k-perm">—</div><div class="ksub" id="rx-u-k-perm-s"></div></div>
     <div class="card no-click"><div class="klbl">A receber</div><div class="kval" id="rx-u-k-ab">—</div><div class="ksub" id="rx-u-k-ab-s"></div></div>
     <div class="card red no-click"><div class="klbl">Vencido de clientes</div><div class="kval" id="rx-u-k-venc">—</div><div class="ksub" id="rx-u-k-venc-s"></div></div>
     <div class="card red no-click"><div class="klbl">C/ VMD</div><div class="kval" id="rx-u-k-vmd">—</div><div class="ksub" id="rx-u-k-vmd-s"></div></div>
@@ -5364,7 +5364,7 @@ function rxRenderFluxo() {
 // Unidades "M-..." são manuais (fora do Sienge): tudo editável, parcelas próprias em parc_receber_manual.
 const RX_UNID_BASE = ['uid','empreendimento_id','empreendimento','unidade','tipo','andar','area_privativa','situacao','contrato_id','contrato_numero','contrato_data','contrato_valor','contrato_situacao','cliente','cliente_id','titulo_receber','atualizado_em'];
 const RX_CAMPOS = {
-  situacao:          { rot: 'Comercial', tipo: 'sel', soManual: true, ops: [['disponível', 'Disponível (lançamento/estoque automático)'], ['vendida', 'Vendida'], ['permuta', 'Permuta']] },
+  situacao:          { rot: 'Comercial', tipo: 'sel', soManual: true, ops: [['disponível', 'Disponível (lançamento/estoque automático)'], ['vendida', 'Vendida'], ['permuta', 'Permuta'], ['retirada de lucro', 'Retirada de lucro'], ['patrimônio construtora', 'Patrimônio da construtora']] },
   financeiro_manual: { rot: 'Financeiro', tipo: 'sel', ops: [['', 'Automático (pelas parcelas)'], ['quitada', 'Quitada'], ['a receber', 'A receber']] },
   vmd:               { rot: 'VMD', tipo: 'sel', ops: [['não', 'S/ VMD'], ['sim', 'C/ VMD']] },
   vmd_valor:         { rot: 'Valor do VMD (R$)', tipo: 'num' },
@@ -5383,7 +5383,7 @@ const RX_CAMPOS = {
 const RX_BULK = ['situacao', 'financeiro_manual', 'vmd', 'vmd_valor', 'escritura', 'data_escritura', 'valor_lancamento', 'tags', 'observacoes'];
 const RX_FICHA = ['situacao', 'cliente', 'contrato_valor', 'contrato_data', 'valor_lancamento', 'financeiro_manual', 'vmd', 'vmd_valor', 'escritura', 'data_escritura', 'matricula', 'cartorio', 'codigo_zabaleta', 'tags', 'observacoes'];
 const RX_DIM_TAG = {
-  'vendida': 'tg', 'permuta': 'tb', 'em lançamento': 'ty', 'estoque': 'tgray', 'reservada': 'ty', 'removida': 'tgray',
+  'vendida': 'tg', 'permuta': 'tb', 'retirada de lucro': 'tb', 'patrimônio construtora': 'tb', 'em lançamento': 'ty', 'estoque': 'tgray', 'reservada': 'ty', 'removida': 'tgray',
   'quitada': 'tg', 'a receber': 'ty', 'pronta': 'tg', 'produzindo': 'ty', 'c/ vmd': 'tr2', 's/ vmd': 'tgray',
   'transferida': 'tg', 'não transferida': 'tr2',
 };
@@ -5440,7 +5440,7 @@ function rxDims(u, hoje, res) {
   const emp = RX.emps[u.empreendimento] || {};
   const sit = String(u.situacao || '').toLowerCase();
   let com;
-  if (sit === 'vendida' || sit === 'permuta' || sit === 'reservada') com = sit;
+  if (['vendida', 'permuta', 'reservada', 'retirada de lucro', 'patrimônio construtora'].includes(sit)) com = sit;
   else if (sit.startsWith('removida')) com = 'removida';
   else com = emp.data_lancamento && hoje <= rxAddDias(String(emp.data_lancamento).slice(0, 10), 30) ? 'em lançamento' : 'estoque';
   let fin = '', finManual = false;
@@ -5454,14 +5454,15 @@ function rxDims(u, hoje, res) {
   const vmdTxt = String(u.vmd || '').toLowerCase();
   const vmd = ['sim', 's', 'c/ vmd', 'true', '1'].includes(vmdTxt) || (vmdTxt === '' && rxNum(u.vmd_valor) > 0) ? 'c/ vmd' : 's/ vmd';
   const esc = String(u.escritura || '').toLowerCase();
-  const transf = (com === 'vendida' || com === 'permuta') ? (esc === 'escriturada' ? 'transferida' : 'não transferida') : '';
+  const transf = ['vendida', 'permuta', 'retirada de lucro'].includes(com) ? (esc === 'escriturada' ? 'transferida' : 'não transferida') : '';
   return { com, fin, finManual, obra, vmd, transf, escAnd: esc === 'em andamento' };
 }
 function rxDimsTags(d, res) {
-  const tag = (v, extra) => v ? `<span class="tag ${RX_DIM_TAG[v] || 'tgray'}">${rxEsc(v)}${extra || ''}</span>` : '';
+  const tag = (v, extra) => v ? `<span class="tag ${RX_DIM_TAG[v] || 'tgray'}">${rxEsc(RX_DIM_CURTO[v] || v)}${extra || ''}</span>` : '';
   return `<div class="rx-u-tags">${tag(d.com)}${tag(d.fin, d.finManual ? ' ✎' : (d.fin === 'a receber' && res && res.venc > 0 ? ' · vencido' : ''))}${tag(d.obra)}${tag(d.vmd)}${tag(d.transf, d.transf === 'não transferida' && d.escAnd ? ' · em andamento' : '')}</div>`;
 }
-const rxDimsTexto = d => [d.com, d.fin, d.obra, d.vmd, d.transf].filter(Boolean).join(' · ').toUpperCase();
+const RX_DIM_CURTO = { 'retirada de lucro': 'retir. lucro', 'patrimônio construtora': 'patrimônio const.' };
+const rxDimsTexto = d => [d.com, d.fin, d.obra, d.vmd, d.transf].filter(Boolean).map(v => RX_DIM_CURTO[v] || v).join(' · ').toUpperCase();
 
 function rxPrepFiltrosUnid() {
   const opts = (id, vals, todos) => {
@@ -5472,7 +5473,7 @@ function rxPrepFiltrosUnid() {
   };
   opts('rx-u-emp', [...new Set(RX.unidades.map(u => u.empreendimento))].filter(Boolean).sort(), 'Todos');
   opts('rx-u-tipo', [...new Set(RX.unidades.map(u => u.tipo))].filter(Boolean).sort(), 'Todos');
-  opts('rx-u-com', ['em lançamento', 'estoque', 'vendida', 'permuta'], 'Todos');
+  opts('rx-u-com', ['em lançamento', 'estoque', 'vendida', 'permuta', 'retirada de lucro', 'patrimônio construtora'], 'Todos');
   opts('rx-u-fin', ['a receber', 'quitada'], 'Todos');
   opts('rx-u-obra', ['produzindo', 'pronta'], 'Todas');
   opts('rx-u-vmd', ['c/ vmd', 's/ vmd'], 'Todos');
@@ -5639,14 +5640,15 @@ function rxRenderUnid() {
   const lancDe = u => { const e = RX.emps[u.empreendimento] || {}; return String(e.data_lancamento || '').slice(0, 10) || hoje; };
   const set = (id, v, sub) => { document.getElementById(id).textContent = v; if (sub !== undefined) document.getElementById(id + '-s').textContent = sub; };
   const vend = lista.filter(u => D(u).com === 'vendida'), est = lista.filter(u => ['estoque', 'em lançamento'].includes(D(u).com));
-  const perm = lista.filter(u => D(u).com === 'permuta'), cvmd = lista.filter(u => D(u).vmd === 'c/ vmd');
+  const perm = lista.filter(u => ['permuta', 'retirada de lucro', 'patrimônio construtora'].includes(D(u).com)), cvmd = lista.filter(u => D(u).vmd === 'c/ vmd');
   const ntr = lista.filter(u => D(u).transf === 'não transferida');
   const nAp = lista.filter(u => /apart/i.test(u.tipo)).length, nBox = lista.filter(u => /box|vaga/i.test(u.tipo)).length;
   set('rx-u-k-tot', lista.length, nAp || nBox ? `${nAp} apto(s) · ${nBox} box(es)` : `${new Set(lista.map(u => u.empreendimento)).size} empreendimento(s)`);
   set('rx-u-k-vend', vend.length, `${lista.length ? Math.round(vend.length / lista.length * 100) : 0}% · ${rxFmt(soma(vend, u => rxConv(rxNum(u.contrato_valor), String(u.contrato_data || '').slice(0, 10) || hoje)))}`);
   const nLanc = est.filter(u => D(u).com === 'em lançamento').length;
   set('rx-u-k-est', est.length, `${nLanc ? nLanc + ' em lançamento · ' : ''}tabela ${rxFmt(soma(est, u => rxConv(rxNum(u.valor_lancamento), lancDe(u))))}`);
-  set('rx-u-k-perm', perm.length, perm.length ? `${perm.filter(u => D(u).transf === 'transferida').length} transferida(s)` : '');
+  const nC = c => perm.filter(u => D(u).com === c).length;
+  set('rx-u-k-perm', perm.length, `${nC('permuta')} permuta · ${nC('retirada de lucro')} retir. · ${nC('patrimônio construtora')} patrim.`);
   set('rx-u-k-ab', rxFmt(soma(lista, u => R(u).ab)), `${lista.filter(u => R(u).nAb > 0).length} unidade(s) · ${soma(lista, u => R(u).nAb)} parcela(s)`);
   const inad = lista.filter(u => R(u).venc > 0);
   set('rx-u-k-venc', rxFmt(soma(lista, u => R(u).venc)), `${inad.length} unidade(s) com atraso`);
