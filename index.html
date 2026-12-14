@@ -1734,6 +1734,8 @@ td.c{text-align:center}
   </div>
 
   <div class="rx-emp" id="rx-u-empbox"></div>
+  <div style="display:flex;gap:8px;margin-bottom:12px"><button class="mf" id="rx-vmd-btn" onclick="rxVmdPainel()">Lançar VMD do mês</button></div>
+  <div class="rx-box" id="rx-vmd-painel" style="display:none"></div>
 
   <div class="rx-bulk" id="rx-u-bulk">
     <b style="color:var(--gold)" id="rx-u-bulk-n">0 selecionadas</b>
@@ -5140,7 +5142,7 @@ async function rxLoad() {
       const j = await res.json();
       if (!j.ok) throw new Error(j.erro || 'resposta inválida');
       rxIngest(j.cols, j.parcelas, j.cub);
-      rxIngestUnid(j.unidades, j.histUnidades, j.empreendimentos, j.parcManuais);
+      rxIngestUnid(j.unidades, j.histUnidades, j.empreendimentos, j.parcManuais, j.vmdMensal);
       RX.demo = false; RX.atualizadoEm = j.atualizadoEm || '';
     } catch (e) {
       console.error('[RX]', e);
@@ -5381,6 +5383,13 @@ const RX_CAMPOS = {
   cliente:           { rot: 'Cliente', tipo: 'txt', soManual: true },
   contrato_valor:    { rot: 'Valor de venda (R$)', tipo: 'num', soManual: true },
   contrato_data:     { rot: 'Data da venda', tipo: 'data', soManual: true },
+  tipo_venda:        { rot: 'Tipo de venda', tipo: 'sel', ops: [['', '—'], ['venda', 'Venda'], ['dação', 'Dação'], ['venda + dação', 'Venda + dação']] },
+  valor_tabela_venda:{ rot: 'Valor de tabela na venda (R$)', tipo: 'num' },
+  valor_dacao:       { rot: 'Valor em dação (R$)', tipo: 'num' },
+  corretor:          { rot: 'Corretor', tipo: 'txt' },
+  imobiliaria:       { rot: 'Imobiliária', tipo: 'txt' },
+  gerente:           { rot: 'Gerente', tipo: 'txt' },
+  campanha:          { rot: 'Campanha', tipo: 'txt' },
   codigo_zabaleta:   { rot: 'Código Zabaleta', tipo: 'txt' },
   tags:              { rot: 'Tags', tipo: 'txt' },
   observacoes:       { rot: 'Observações', tipo: 'txt' },
@@ -5393,7 +5402,7 @@ const rxUnidRot = uid => { const x = rxUnidPorUid(uid); return x ? x.unidade : (
 const rxCamposFicha = u => rxIsBox(u) ? RX_FICHA.concat(['vinculada_a', 'valor_vinculo']) : RX_FICHA;
 function rxBoxesDe(uid) { return RX.unidades.filter(b => String(b.vinculada_a || '') === String(uid)); }
 const RX_BULK = ['situacao', 'financeiro_manual', 'vmd', 'vmd_valor', 'escritura', 'data_escritura', 'valor_lancamento', 'vinculada_a', 'valor_vinculo', 'tags', 'observacoes'];
-const RX_FICHA = ['situacao', 'cliente', 'contrato_valor', 'contrato_data', 'valor_lancamento', 'financeiro_manual', 'vmd', 'vmd_valor', 'escritura', 'data_escritura', 'matricula', 'cartorio', 'codigo_zabaleta', 'tags', 'observacoes'];
+const RX_FICHA = ['situacao', 'cliente', 'contrato_valor', 'contrato_data', 'tipo_venda', 'valor_tabela_venda', 'valor_dacao', 'corretor', 'imobiliaria', 'gerente', 'campanha', 'valor_lancamento', 'financeiro_manual', 'vmd', 'vmd_valor', 'escritura', 'data_escritura', 'matricula', 'cartorio', 'codigo_zabaleta', 'tags', 'observacoes'];
 const RX_DIM_TAG = {
   'vendida': 'tg', 'permuta': 'tb', 'retirada de lucro': 'tb', 'patrimônio construtora': 'tb', 'em lançamento': 'ty', 'estoque': 'tgray', 'reservada': 'ty', 'removida': 'tgray',
   'quitada': 'tg', 'a receber': 'ty', 'pronta': 'tg', 'produzindo': 'ty', 'c/ vmd': 'tr2', 's/ vmd': 'tgray',
@@ -5408,7 +5417,7 @@ function rxToast(msg, ms) {
   clearTimeout(rxToast._t); rxToast._t = setTimeout(() => { el.style.display = 'none'; }, ms || 3500);
 }
 
-function rxIngestUnid(tab, hist, emps, parcM) {
+function rxIngestUnid(tab, hist, emps, parcM, vmdM) {
   const obj = t => (t && t.cols ? t.rows.map(r => Object.fromEntries(t.cols.map((c, i) => [c, r[i] ?? '']))) : []);
   RX.unidades = obj(tab);
   RX.histUnid = obj(hist);
@@ -5416,6 +5425,7 @@ function rxIngestUnid(tab, hist, emps, parcM) {
   RX.emps = {};
   obj(emps).forEach(e => { RX.emps[e.empreendimento] = e; });
   RX.parcM = obj(parcM);
+  RX.vmdM = obj(vmdM).map(v => Object.assign(v, { mes: String(v.mes).replace(/^'/, '').slice(0, 7) }));
   RX.sel = new Set(); RX.unidSel = null;
   rxRebuildRows();
   rxPrepFiltrosUnid();
@@ -5745,6 +5755,7 @@ function rxFichaUnid(uid) {
       || (!rxIsBox(u) && h.campo === 'vinculada_a' && (String(h.de) === String(u.uid) || String(h.para) === String(u.uid))))
     .sort((a, b) => String(a.data) < String(b.data) ? 1 : -1);
   const boxes = rxIsBox(u) ? [] : rxBoxesDe(u.uid);
+  const vmdHist = (RX.vmdM || []).filter(v => String(v.uid) === String(u.uid)).sort((a, b) => b.mes.localeCompare(a.mes));
   const somaVinc = boxes.reduce((s, b) => s + rxNum(b.valor_vinculo), 0);
   const livres = rxIsBox(u) ? [] : RX.unidades.filter(b => rxIsBox(b) && !b.vinculada_a && b.empreendimento === u.empreendimento)
     .sort((a, b) => String(a.unidade).localeCompare(String(b.unidade), 'pt-BR', { numeric: true }));
@@ -5783,6 +5794,20 @@ function rxFichaUnid(uid) {
     <div class="rx-form">${rxCamposFicha(u).map(k => `<label>${RX_CAMPOS[k].rot}${rxInput(k, u[k], 'rx-f-' + k, RX_CAMPOS[k].soManual && !man, u.empreendimento)}</label>`).join('')}</div>
     <div style="display:flex;gap:8px;align-items:center;margin-bottom:18px"><button class="mf active" onclick="rxSalvarFicha('${rxEsc(uid)}')">Salvar alterações</button>
       <span style="font-size:11px;color:var(--t3)">Financeiro em "Automático" = quitada quando não há parcela em aberto.${man ? '' : ' Campos cinza vêm do Sienge.'}</span></div>
+    <div class="drawer-title" style="margin-bottom:8px">VMD mês a mês</div>
+    <div style="margin-bottom:18px">
+      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:11px;color:var(--t3);margin-bottom:8px">
+        mês <input type="month" class="rx-in" id="rx-vf-mes" value="${hoje.slice(0, 7)}">
+        valor <input type="number" step="0.01" class="rx-in" id="rx-vf-valor" placeholder="R$ (0 = liberada)" style="width:140px" value="${vmdHist.length ? rxNum(vmdHist[0].valor) : ''}">
+        <input class="rx-in" id="rx-vf-obs" placeholder="Obs." style="width:160px">
+        <button class="mf active" onclick="rxVmdFicha('${rxEsc(uid)}')">Lançar</button>
+        <span>O valor do mês mais recente vira o VMD atual. 0 = garantia liberada (S/ VMD).</span>
+      </div>
+      ${vmdHist.length ? `<div class="tw" style="max-height:240px;overflow-y:auto"><table><thead><tr><th>Mês</th><th style="text-align:right">Valor</th><th style="text-align:right">Variação</th><th>Obs.</th><th>Quem</th></tr></thead><tbody>
+        ${vmdHist.map((v, i) => { const ant = vmdHist[i + 1], dv = ant ? rxNum(v.valor) - rxNum(ant.valor) : null;
+          return `<tr><td>${rxMesLbl(v.mes)}</td><td class="r">${rxFmtFull(rxNum(v.valor))}</td><td class="r ${dv > 0 ? 'dn' : dv < 0 ? 'up' : ''}">${dv === null ? '—' : (dv > 0 ? '+' : '') + rxFmtFull(dv)}</td><td style="color:var(--t3)">${rxEsc(v.obs || '')}</td><td style="color:var(--t3)">${rxEsc(v.quem || '')}</td></tr>`; }).join('')}
+      </tbody></table></div>` : '<div style="font-size:11px;color:var(--t3)">Nenhum mês lançado.</div>'}
+    </div>
     <div class="g2 rx-g2">
       <div><div class="drawer-title" style="margin-bottom:8px">Parcelas a receber</div>
         ${man ? `<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:10px;font-size:11px;color:var(--t3)">
@@ -5801,7 +5826,7 @@ function rxFichaUnid(uid) {
           return `<tr><td>${rxDiaLbl(p.venc)}/${p.venc.slice(2, 4)}</td><td>${st}</td><td class="r">${rxFmtFull(rxConv(p.v, p.d))}</td><td>${p.s === 'B' ? rxDiaLbl(p.d) + '/' + p.d.slice(2, 4) : '—'}</td>${acao}</tr>`;
         }).join('') : `<tr><td colspan="${man ? 5 : 4}" style="color:var(--t3)">Nenhuma parcela.</td></tr>`}</tbody></table></div></div>
       <div><div class="drawer-title" style="margin-bottom:8px">Histórico</div><div class="tw" style="max-height:420px;overflow-y:auto"><table><thead><tr><th>Data</th><th>Campo</th><th>De</th><th>Para</th><th>Quem</th></tr></thead><tbody>
-        ${hist.length ? hist.map(h => `<tr><td>${rxDiaLbl(String(h.data).slice(0, 10))}/${String(h.data).slice(2, 4)}</td><td>${String(h.uid) !== String(u.uid) ? rxEsc(h.unidade) + ': ' : ''}${rxEsc((RX_CAMPOS[h.campo] || {}).rot || String(h.campo).replace(/_/g, ' '))}</td><td>${rxEsc(h.campo === 'vinculada_a' ? rxUnidRot(h.de) : h.de)}</td><td style="color:var(--t)">${rxEsc(h.campo === 'vinculada_a' ? (h.para ? rxUnidRot(h.para) : 'sem vínculo') : h.para)}</td><td style="color:var(--t3)">${rxEsc(h.quem || '')}</td></tr>`).join('')
+        ${hist.length ? hist.map(h => `<tr><td>${rxDiaLbl(String(h.data).slice(0, 10))}/${String(h.data).slice(2, 4)}</td><td>${String(h.uid) !== String(u.uid) ? rxEsc(h.unidade) + ': ' : ''}${rxEsc((RX_CAMPOS[h.campo] || {}).rot || (/^vmd \d{4}-\d{2}$/.test(h.campo) ? 'VMD ' + rxMesLbl(h.campo.slice(4)) : String(h.campo).replace(/_/g, ' ')))}</td><td>${rxEsc(h.campo === 'vinculada_a' ? rxUnidRot(h.de) : h.de)}</td><td style="color:var(--t)">${rxEsc(h.campo === 'vinculada_a' ? (h.para ? rxUnidRot(h.para) : 'sem vínculo') : h.para)}</td><td style="color:var(--t3)">${rxEsc(h.quem || '')}</td></tr>`).join('')
           : '<tr><td colspan="5" style="color:var(--t3)">Sem mudanças registradas.</td></tr>'}</tbody></table></div></div>
     </div>`;
 }
@@ -5840,6 +5865,69 @@ function rxVincValor(boxUid) {
   const v = document.getElementById('rx-vv-' + boxUid).value;
   rxSalvarUnid([{ uid: boxUid, campos: { valor_vinculo: v === '' ? '' : Number(v) } }], 'Valor do vínculo salvo');
 }
+// ── VMD mês a mês ──
+async function rxSalvarVmd(itens, msgOk) {
+  try {
+    await rxPost({ acao: 'vmd', itens });
+    const agora = new Date().toISOString(), tocadas = new Set();
+    itens.forEach(it => {
+      const u = rxUnidPorUid(it.uid); if (!u) return;
+      let r = RX.vmdM.find(v => String(v.uid) === String(it.uid) && v.mes === it.mes);
+      const antes = r ? r.valor : '';
+      if (r) Object.assign(r, { valor: it.valor, obs: it.obs || '', quem: rxQuem(), lancado_em: agora });
+      else RX.vmdM.push({ uid: it.uid, mes: it.mes, valor: it.valor, obs: it.obs || '', quem: rxQuem(), lancado_em: agora });
+      rxHistLocal(u.uid, u.empreendimento, u.unidade, 'vmd ' + it.mes, antes, it.valor);
+      tocadas.add(String(it.uid));
+    });
+    tocadas.forEach(uid => {
+      const u = rxUnidPorUid(uid), ult = RX.vmdM.filter(v => String(v.uid) === uid).sort((a, b) => b.mes.localeCompare(a.mes))[0];
+      u.vmd_valor = rxNum(ult.valor); u.vmd = u.vmd_valor > 0 ? 'sim' : 'não';
+    });
+    rxToast((msgOk || `VMD lançado em ${tocadas.size} unidade(s)`) + (RX.demo ? ' (sem conexão, não grava)' : ''));
+    rxRender();
+  } catch (e) { rxToast('⚠ ' + e.message, 6000); }
+}
+function rxVmdFicha(uid) {
+  const mes = document.getElementById('rx-vf-mes').value, v = document.getElementById('rx-vf-valor').value;
+  if (!mes || v === '') { rxToast('Informe o mês e o valor.'); return; }
+  rxSalvarVmd([{ uid, mes, valor: Number(v), obs: document.getElementById('rx-vf-obs').value }], 'VMD lançado');
+}
+function rxVmdPainel(forcarAberto) {
+  const el = document.getElementById('rx-vmd-painel');
+  if (!forcarAberto && el.style.display !== 'none') { el.style.display = 'none'; document.getElementById('rx-vmd-btn').classList.remove('active'); return; }
+  el.style.display = ''; document.getElementById('rx-vmd-btn').classList.add('active');
+  const mes = (document.getElementById('rx-vp-mes') || {}).value || rxIso(new Date()).slice(0, 7);
+  const todas = (document.getElementById('rx-vp-todas') || {}).checked || false;
+  const ultDe = uid => (RX.vmdM || []).filter(v => String(v.uid) === String(uid) && v.mes <= mes).sort((a, b) => b.mes.localeCompare(a.mes))[0];
+  const lista = (RX.listaUnid || []).filter(u => todas || rxNum(u.vmd_valor) > 0 || String(u.vmd).toLowerCase() === 'sim' || (RX.vmdM || []).some(v => String(v.uid) === String(u.uid)));
+  const totMes = m => (RX.vmdM || []).filter(v => v.mes === m).reduce((s, v) => s + rxNum(v.valor), 0);
+  const meses = Array.from({ length: 6 }, (_, i) => rxAddMes(mes, i - 5));
+  el.innerHTML = `<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+      <h4 style="margin:0">Lançar VMD do mês</h4>
+      <label style="font-size:11px;color:var(--t3)">Mês <input type="month" class="rx-in" id="rx-vp-mes" value="${mes}" onchange="rxVmdPainel(true)"></label>
+      <label style="font-size:11px;color:var(--t3);display:flex;align-items:center;gap:4px"><input type="checkbox" class="rx-ck" id="rx-vp-todas" ${todas ? 'checked' : ''} onchange="rxVmdPainel(true)"> incluir unidades ainda sem VMD</label>
+      <span style="font-size:11px;color:var(--t3)">Segue os filtros da lista. Os campos já vêm com o último valor: altere só o que mudou.</span>
+      <button class="mf active" style="margin-left:auto" onclick="rxVmdSalvarPainel()">Salvar ${rxMesLbl(mes)}</button></div>
+    <div style="display:flex;gap:14px;flex-wrap:wrap;font-size:11px;color:var(--t3);margin-bottom:10px">Total lançado: ${meses.map(m => `<span>${rxMesLbl(m)} <b style="color:var(--t2)">${totMes(m) ? rxFmt(totMes(m)) : '—'}</b></span>`).join('')}</div>
+    <div class="tw" style="max-height:420px;overflow-y:auto"><table><thead><tr><th>Empreend.</th><th>Unidade</th><th>Último lançamento</th><th style="text-align:right">Valor em ${rxMesLbl(mes)}</th></tr></thead><tbody>
+    ${lista.length ? lista.map(u => {
+      const ult = ultDe(u.uid), doMes = ult && ult.mes === mes;
+      const val = ult ? rxNum(ult.valor) : (rxNum(u.vmd_valor) || '');
+      return `<tr${rxIsBox(u) ? ' class="rx-acc"' : ''}><td>${rxEsc(u.empreendimento)}</td><td><b style="color:var(--t)">${rxEsc(u.unidade)}</b></td>
+        <td style="color:var(--t3)">${ult ? rxMesLbl(ult.mes) + ' · ' + rxFmtFull(rxNum(ult.valor)) + (doMes ? ' (este mês)' : '') : '—'}</td>
+        <td class="r"><input type="number" step="0.01" class="rx-in rx-vp-in" data-uid="${rxEsc(u.uid)}" data-orig="${doMes ? rxNum(ult.valor) : ''}" value="${val}" style="width:140px;text-align:right"></td></tr>`;
+    }).join('') : `<tr><td colspan="4" style="color:var(--t3)">Nenhuma unidade com VMD na lista. Marque "incluir unidades ainda sem VMD" para lançar a primeira vez.</td></tr>`}
+    </tbody></table></div>`;
+}
+function rxVmdSalvarPainel() {
+  const mes = document.getElementById('rx-vp-mes').value;
+  const itens = [...document.querySelectorAll('.rx-vp-in')].filter(i => i.value !== '' && i.value !== i.dataset.orig)
+    .map(i => ({ uid: i.dataset.uid, mes, valor: Number(i.value) }));
+  if (!itens.length) { rxToast('Nada para lançar neste mês.'); return; }
+  if (!confirm(`Lançar o VMD de ${rxMesLbl(mes)} em ${itens.length} unidade(s)?`)) return;
+  rxSalvarVmd(itens).then(() => rxVmdPainel(true));
+}
+
 function rxAddParcelas(uid) {
   const qtd = Math.max(1, Math.min(240, parseInt(document.getElementById('rx-p-qtd').value || '1', 10)));
   const valor = Number(document.getElementById('rx-p-valor').value), venc = document.getElementById('rx-p-venc').value;

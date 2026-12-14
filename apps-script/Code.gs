@@ -48,6 +48,7 @@ const ABA = {
   histUnid: 'hist_unidades',
   emps: 'cad_empreendimentos',
   parcM: 'parc_receber_manual',
+  vmd: 'vmd_mensal',
 };
 
 const COLS = ['tipo', 'status', 'data', 'vencimento', 'valor', 'juros', 'multa', 'desconto',
@@ -91,6 +92,8 @@ function onOpen() {
     .addItem('4. Atualizar só o cadastro de unidades', 'sincronizarUnidades')
     .addSeparator()
     .addItem('Piloto: cadastrar Residencial Miguel Zabaleta', 'cadastrarPilotoMiguelZabaleta')
+    .addItem('Criar / conferir abas de indicadores', 'criarAbasIndicadores')
+    .addItem('Configurar tudo (piloto + abas de indicadores)', 'configurarTudo')
     .addSeparator()
     .addItem('Instalar atualização diária (5h)', 'instalarGatilhos')
     .addToUi();
@@ -395,7 +398,7 @@ function doGet(e) {
   };
   return json_({ ok: true, atualizadoEm: getMeta_('atualizado_em'), cols: COLS, parcelas, cub,
     unidades: tab(ABA.unidades), histUnidades: tab(ABA.histUnid),
-    empreendimentos: tab(ABA.emps), parcManuais: tab(ABA.parcM) });
+    empreendimentos: tab(ABA.emps), parcManuais: tab(ABA.parcM), vmdMensal: tab(ABA.vmd) });
 }
 
 function json_(o) {
@@ -416,7 +419,9 @@ const UNID_COLS = ['uid', 'empreendimento_id', 'empreendimento', 'unidade', 'tip
   'cliente', 'cliente_id', 'titulo_receber', 'atualizado_em'];
 const UNID_MANUAIS = ['codigo_zabaleta', 'valor_lancamento', 'financeiro_manual', 'vmd', 'vmd_valor',
   'escritura', 'data_escritura', 'matricula', 'cartorio',
-  'area_privativa_coberta', 'area_total', 'fracao_ideal', 'vinculada_a', 'valor_vinculo', 'observacoes', 'tags']; // manuais
+  'area_privativa_coberta', 'area_total', 'fracao_ideal', 'vinculada_a', 'valor_vinculo',
+  'corretor', 'imobiliaria', 'gerente', 'tipo_venda', 'campanha', 'valor_tabela_venda', 'valor_dacao',
+  'observacoes', 'tags']; // manuais
 // vinculada_a: no box, o uid do apto/sala ao qual ele pertence; valor_vinculo: + ou − R$ dessa operação
 // Em unidades manuais (uid "M-...") estes campos, que no Sienge vêm da sincronização, também são editáveis:
 const UNID_EDITAVEIS_MANUAL = ['empreendimento', 'unidade', 'tipo', 'andar', 'area_privativa', 'situacao',
@@ -424,6 +429,7 @@ const UNID_EDITAVEIS_MANUAL = ['empreendimento', 'unidade', 'tipo', 'andar', 'ar
 const HIST_COLS = ['data', 'uid', 'empreendimento', 'unidade', 'campo', 'de', 'para', 'quem'];
 const EMP_COLS = ['empreendimento', 'sigla', 'data_lancamento', 'data_habite_se', 'observacoes'];
 const PARC_COLS = ['id', 'uid', 'vencimento', 'valor', 'recebido_em', 'valor_recebido', 'obs', 'criado_em'];
+const VMD_COLS = ['uid', 'mes', 'valor', 'obs', 'lancado_em', 'quem'];
 const ESCRITURA_OPCOES = ['não', 'em andamento', 'escriturada'];
 const UNID_RASTREAR = ['situacao', 'cliente', 'contrato_id', 'contrato_valor', 'contrato_situacao'];
 
@@ -581,6 +587,7 @@ function doPost(e) {
     if (req.acao === 'unidades') return json_(editarUnidades_(req.itens || [], quem));
     if (req.acao === 'parcelas') return json_(editarParcelas_(req.ops || [], quem));
     if (req.acao === 'empreendimento') return json_(editarEmpreendimento_(req.empreendimento, req.campos || {}, quem));
+    if (req.acao === 'vmd') return json_(lancarVmd_(req.itens || [], quem));
     return json_({ ok: false, erro: 'ação desconhecida' });
   } catch (err) {
     return json_({ ok: false, erro: err.message });
@@ -615,7 +622,7 @@ function histAppend_(linhas) {
   const ordenadas = rows.map(r => t.cab.map(c => r[HIST_COLS.indexOf(c)] ?? ''));
   t.sh.getRange(t.sh.getLastRow() + 1, 1, ordenadas.length, t.cab.length).setValues(ordenadas);
 }
-const NUMERICOS_ = ['valor_lancamento', 'vmd_valor', 'valor_vinculo', 'contrato_valor', 'area_privativa', 'area_privativa_coberta', 'area_total', 'fracao_ideal', 'valor', 'valor_recebido'];
+const NUMERICOS_ = ['valor_lancamento', 'vmd_valor', 'valor_vinculo', 'valor_tabela_venda', 'valor_dacao', 'contrato_valor', 'area_privativa', 'area_privativa_coberta', 'area_total', 'fracao_ideal', 'valor', 'valor_recebido'];
 function valorCampo_(k, v) {
   if (v === null || v === undefined) return '';
   if (NUMERICOS_.includes(k)) return v === '' ? '' : num_(v);
@@ -710,12 +717,120 @@ function editarEmpreendimento_(nome, campos, quem) {
   return { ok: true, agora };
 }
 
+/**
+ * VMD mês a mês. itens: [{ uid, mes: 'aaaa-mm', valor, obs }]. Um valor por unidade por mês (lançar de novo substitui).
+ * O vmd_valor da unidade passa a ser o do mês mais recente; valor 0 no mês mais recente = S/ VMD.
+ */
+function lancarVmd_(itens, quem) {
+  const t = tabela_(ABA.vmd, VMD_COLS);
+  const u = tabela_(ABA.unidades, UNID_COLS.concat(UNID_MANUAIS));
+  const unid = {}; u.dados.forEach((r, i) => { unid[String(r[u.ix.uid])] = i; });
+  const agora = new Date().toISOString(), hist = [];
+  const chave = r => String(r[t.ix.uid]) + '|' + String(r[t.ix.mes]).slice(0, 7);
+  const idx = {}; t.dados.forEach((r, i) => { idx[chave(r)] = i; });
+  const tocadas = new Set();
+  itens.forEach(it => {
+    const uid = String(it.uid || ''), mes = String(it.mes || '').slice(0, 7);
+    if (unid[uid] === undefined || !/^\d{4}-\d{2}$/.test(mes)) return;
+    const k = uid + '|' + mes, valor = num_(it.valor);
+    let antes = '';
+    if (idx[k] !== undefined) {
+      const r = t.dados[idx[k]]; antes = r[t.ix.valor];
+      if (String(num_(antes)) === String(valor) && String(r[t.ix.obs] || '') === String(it.obs || '')) return;
+      r[t.ix.valor] = valor; r[t.ix.obs] = String(it.obs || ''); r[t.ix.lancado_em] = agora; r[t.ix.quem] = quem;
+    } else {
+      const r = t.cab.map(() => '');
+      r[t.ix.uid] = uid; r[t.ix.mes] = mes; r[t.ix.valor] = valor; r[t.ix.obs] = String(it.obs || ''); r[t.ix.lancado_em] = agora; r[t.ix.quem] = quem;
+      t.dados.push(r); idx[k] = t.dados.length - 1;
+    }
+    const ur = u.dados[unid[uid]];
+    hist.push([agora, uid, ur[u.ix.empreendimento], ur[u.ix.unidade], 'vmd ' + mes, antes === '' ? '' : String(antes), String(valor), quem]);
+    tocadas.add(uid);
+  });
+  // valor atual = mês mais recente de cada unidade tocada
+  tocadas.forEach(uid => {
+    const ult = t.dados.filter(r => String(r[t.ix.uid]) === uid).sort((a, b) => String(b[t.ix.mes]).localeCompare(String(a[t.ix.mes])))[0];
+    const ur = u.dados[unid[uid]], v = num_(ult[t.ix.valor]);
+    ur[u.ix.vmd_valor] = v; ur[u.ix.vmd] = v > 0 ? 'sim' : 'não';
+  });
+  t.dados.sort((a, b) => String(a[t.ix.uid]).localeCompare(String(b[t.ix.uid])) || String(a[t.ix.mes]).localeCompare(String(b[t.ix.mes])));
+  t.dados.forEach(r => { r[t.ix.mes] = "'" + String(r[t.ix.mes]).replace(/^'/, '').slice(0, 7); }); // guarda como texto aaaa-mm
+  gravar_(t);
+  if (tocadas.size) gravar_(u);
+  if (hist.length) histAppend_(hist);
+  return { ok: true, lancados: hist.length, agora };
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// ABAS DE INDICADORES (fonte única para o Resultados)
+// Cada aba tem uma linha por registro, com "Mês" na 1ª coluna (use o 1º dia do mês, ex.: 01/12/2026).
+// Rodar de novo só cria o que falta e acrescenta colunas novas no fim: nunca apaga dados.
+// ════════════════════════════════════════════════════════════════════════════
+const INDICADORES = [
+  // [aba, área, cor, descrição, colunas]
+  ['COM_visitas', 'Comercial', '#f4cccc', 'Visitas às imobiliárias', ['Mês', 'Gerente', 'Imobiliária', 'Corretores impactados', 'Engajamento dos corretores (0-10)', 'Pauta', 'Negócios gerados', 'O que poderia ser melhor?', 'O que foi bom e deve virar prática?', 'Comentários']],
+  ['COM_nps_corretores', 'Comercial', '#f4cccc', 'NPS dos corretores', ['Mês', 'Corretor', 'Imobiliária', 'Gerente', 'Nota (0-10)', 'Negócios gerados', 'Utilidade', 'Atendimento', 'Do que gostou', 'Melhorias', 'Frequência desejada', 'Para vender mais']],
+  ['COM_funil', 'Comercial', '#f4cccc', 'Funil de vendas', ['Mês', 'Etapa do funil', 'Empreendimento', 'Unidade', 'Valor (R$)', 'Corretor', 'Imobiliária', 'Gerente']],
+  ['COM_perdidos', 'Comercial', '#f4cccc', 'Negócios perdidos', ['Mês', 'Empreendimento', 'Unidade', 'Valor (R$)', 'Corretor', 'Imobiliária', 'Gerente', 'Motivo da perda', 'Observação']],
+  ['COM_metas', 'Comercial', '#f4cccc', 'Metas de venda', ['Mês', 'Empreendimento', 'Meta de venda (R$)', 'Meta de unidades']],
+  ['ECO_indices', 'Econômico', '#d9d2e9', 'Índices econômicos (INCC-M também vem automático do Banco Central)', ['Mês', 'INCC-M (%)', 'IGP-M (%)', 'SELIC (% a.a.)', 'CDI (% a.m.)']],
+  ['FIN_saldos_bancarios', 'Financeiro', '#d9ead3', 'Saldos bancários no fim do mês', ['Mês', 'Empresa', 'Banco', 'Conta', 'Tipo (CC / Investimento)', 'Saldo (R$)', 'Rendimento bruto (R$)']],
+  ['FIN_distratos', 'Financeiro', '#d9ead3', 'Distratos', ['Data', 'Documento', 'Empreendimento', 'Unidade', 'Cliente', 'Valor do contrato (R$)', 'Valor recebido (R$)', 'Valor a devolver (R$)', 'Valor retido (R$)']],
+  ['FIN_dividas_bancos', 'Financeiro', '#d9ead3', 'Dinheiro tomado com bancos (posição do mês)', ['Mês', 'Banco', 'Contrato', 'Empresa', 'Empreendimento', 'Modalidade', 'Taxa (% a.m.)', 'Indexador', 'Liberado no mês (R$)', 'Amortizado no mês (R$)', 'Juros pagos no mês (R$)', 'Saldo devedor (R$)']],
+  ['FIN_planejado_obra', 'Financeiro', '#d9ead3', 'Planejado de saídas por obra e etapa', ['Mês', 'Empreendimento', 'Etapa', 'Valor planejado (R$)', 'Observação']],
+  ['OP_obra_mensal', 'Operacional', '#fff2cc', 'Indicadores mensais de obra (um registro por empreendimento por mês)', ['Mês', 'Empreendimento', 'Custo esperado (R$)', 'Custo acumulado esperado (R$)', 'Custo realizado (R$)', 'Custo estimado x realizado (R$)', '% de economia', 'Custo com fixo (R$)', '% de obra executada', 'Avanço do mês (%)', 'Esperado para o mês (%)', 'Avanço acumulado esperado (%)', 'Tarefas definidas x realizadas (%)', 'CUB do mês (R$)', 'Custo esperado em CUBs', 'Custo realizado em CUBs', 'Custo acumulado em CUBs', 'Desconto de compras futuras (R$)', 'Resultado em CUBs', 'Economia média (%)']],
+  ['RH_nps_interno', 'RH', '#cfe2f3', 'NPS interno', ['Mês', 'Nota']],
+  ['RH_turnover', 'RH', '#cfe2f3', 'Turnover', ['Mês', 'Turnover (%)']],
+  ['RH_assiduidade', 'RH', '#cfe2f3', 'Assiduidade por colaborador', ['Mês', 'Colaborador', 'Faltas', 'Atestados (ATM)', 'Afastamento INSS']],
+  ['RH_faltas_obra', 'RH', '#cfe2f3', 'Faltas na obra', ['Mês', 'Empreendimento', 'Número de faltas', 'Colaboradores com 0,5 falta', 'Colaboradores com 1 falta', 'Colaboradores com mais de 1 falta']],
+  ['RH_desempenho', 'RH', '#cfe2f3', 'Avaliação de desempenho', ['Mês', 'Avaliador', 'Colaborador', 'Setor', 'Avaliação (%)']],
+  ['RH_endomarketing', 'RH', '#cfe2f3', 'Ações de endomarketing', ['Mês', 'Ação', 'Custo (R$)', 'Orçamento previsto (R$)']],
+  ['RH_pdi', 'RH', '#cfe2f3', 'PDI / desenvolvimento', ['Mês', 'Colaborador', 'Tarefa', 'Curso/Livro', 'Custo (R$)', 'Tarefa entregue?', 'Entregue atrasada?']],
+  ['RH_recrutamento', 'RH', '#cfe2f3', 'Recrutamento e seleção', ['Mês', 'Empreendimento', 'Vaga', 'Quantidade', 'Dias entre demanda e contratação', 'Entrevistas', 'Candidatos aprovados', '% dos RPA efetivados']],
+  ['RH_reunioes', 'RH', '#cfe2f3', 'Reuniões de RH e de líderes', ['Mês', 'Tipo de reunião', 'Reuniões feitas']],
+  ['RH_termometro', 'RH', '#cfe2f3', 'Termômetro por área', ['Mês', 'Área', 'Valor']],
+];
+
+function criarAbasIndicadores() {
+  const ss = SpreadsheetApp.getActive();
+  const indice = [['Aba', 'Área', 'O que guarda', 'Colunas']];
+  INDICADORES.forEach(([nome, area, cor, desc, cols]) => {
+    const sh = ss.getSheetByName(nome) || ss.insertSheet(nome);
+    const atual = sh.getLastColumn() ? sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(String).filter(x => x) : [];
+    const cab = atual.slice(); cols.forEach(c => { if (!cab.includes(c)) cab.push(c); });
+    if (sh.getMaxColumns() < cab.length) sh.insertColumnsAfter(sh.getMaxColumns(), cab.length - sh.getMaxColumns());
+    sh.getRange(1, 1, 1, cab.length).setValues([cab]).setFontWeight('bold').setBackground(cor).setWrap(true).setVerticalAlignment('middle');
+    sh.setFrozenRows(1);
+    sh.setTabColor(cor);
+    if (cab[0] === 'Mês' || cab[0] === 'Data') sh.getRange(2, 1, Math.max(1, sh.getMaxRows() - 1), 1).setNumberFormat(cab[0] === 'Mês' ? 'mm/yyyy' : 'dd/mm/yyyy');
+    cab.forEach((c, i) => {
+      if (/\(R\$\)/.test(c)) sh.getRange(2, i + 1, Math.max(1, sh.getMaxRows() - 1), 1).setNumberFormat('"R$" #,##0.00');
+      else if (/\(%|%\)|^% /.test(c)) sh.getRange(2, i + 1, Math.max(1, sh.getMaxRows() - 1), 1).setNumberFormat('0.00%');
+    });
+    sh.setColumnWidths(1, cab.length, 150);
+    indice.push([nome, area, desc, cab.join(' · ')]);
+  });
+  const ix = ss.getSheetByName('INDICE') || ss.insertSheet('INDICE', 0);
+  ix.clear();
+  ix.getRange(1, 1, indice.length, 4).setValues(indice);
+  ix.getRange(1, 1, 1, 4).setFontWeight('bold').setBackground('#8B2E2E').setFontColor('#ffffff');
+  ix.setFrozenRows(1); ix.setColumnWidth(1, 190); ix.setColumnWidth(2, 100); ix.setColumnWidth(3, 380); ix.setColumnWidth(4, 700);
+  const p1 = ss.getSheetByName('Página1');
+  if (p1 && p1.getLastRow() === 0 && ss.getSheets().length > 1) ss.deleteSheet(p1);
+  log_(`Abas de indicadores conferidas: ${INDICADORES.length}.`);
+}
+
 // ════════════════════════════════════════════════════════════════════════════
 // PILOTO: Residencial Miguel Zabaleta (Quadro II da NBR 12721, rev. 15/12/2022)
 // [uid, unidade, tipo, andar, área privativa total, área privativa coberta, área real total, fração ideal]
 // Rodar uma vez. Se rodar de novo, não duplica nem apaga nada.
 // ════════════════════════════════════════════════════════════════════════════
 const PILOTO_MZ = [["M-MZ-301","301","Apartamento",3,100.4,95.76,132.47,0.020882],["M-MZ-302","302","Apartamento",3,101.93,97.37,134.52,0.021216],["M-MZ-303","303","Apartamento",3,90.77,77.13,118.22,0.017873],["M-MZ-304","304","Apartamento",3,68.02,59.92,88.94,0.01362],["M-MZ-305","305","Apartamento",3,93.4,87.99,123.05,0.019308],["M-MZ-306","306","Apartamento",3,92.93,87.49,122.43,0.019206],["M-MZ-307","307","Apartamento",3,68.13,60.03,89.08,0.013643],["M-MZ-308","308","Apartamento",3,67.24,62.24,88.41,0.013783],["M-MZ-401","401","Apartamento",4,100.4,95.76,132.47,0.020882],["M-MZ-402","402","Apartamento",4,101.93,97.37,134.52,0.021216],["M-MZ-403","403","Apartamento",4,90.77,77.13,118.22,0.017873],["M-MZ-404","404","Apartamento",4,68.02,59.92,88.94,0.01362],["M-MZ-405","405","Apartamento",4,93.4,87.99,123.05,0.019308],["M-MZ-406","406","Apartamento",4,92.93,87.49,122.43,0.019206],["M-MZ-407","407","Apartamento",4,68.13,60.03,89.08,0.013643],["M-MZ-408","408","Apartamento",4,67.24,62.24,88.41,0.013783],["M-MZ-501","501","Apartamento",5,100.4,95.76,132.47,0.020882],["M-MZ-502","502","Apartamento",5,101.93,97.37,134.52,0.021216],["M-MZ-503","503","Apartamento",5,90.77,77.13,118.22,0.017873],["M-MZ-504","504","Apartamento",5,68.02,59.92,88.94,0.01362],["M-MZ-505","505","Apartamento",5,93.4,87.99,123.05,0.019308],["M-MZ-506","506","Apartamento",5,92.93,87.49,122.43,0.019206],["M-MZ-507","507","Apartamento",5,68.13,60.03,89.08,0.013643],["M-MZ-508","508","Apartamento",5,67.24,62.24,88.41,0.013783],["M-MZ-601","601","Apartamento",6,100.4,95.76,132.47,0.020882],["M-MZ-602","602","Apartamento",6,101.93,97.37,134.52,0.021216],["M-MZ-603","603","Apartamento",6,90.77,77.13,118.22,0.017873],["M-MZ-604","604","Apartamento",6,68.02,59.92,88.94,0.01362],["M-MZ-605","605","Apartamento",6,93.4,87.99,123.05,0.019308],["M-MZ-606","606","Apartamento",6,92.93,87.49,122.43,0.019206],["M-MZ-607","607","Apartamento",6,68.13,60.03,89.08,0.013643],["M-MZ-608","608","Apartamento",6,67.24,62.24,88.41,0.013783],["M-MZ-701","701","Apartamento",7,100.4,95.76,132.47,0.020882],["M-MZ-702","702","Apartamento",7,101.93,97.37,134.52,0.021216],["M-MZ-703","703","Apartamento",7,90.77,77.13,118.22,0.017873],["M-MZ-704","704","Apartamento",7,68.02,59.92,88.94,0.01362],["M-MZ-705","705","Apartamento",7,93.4,87.99,123.05,0.019308],["M-MZ-706","706","Apartamento",7,92.93,87.49,122.43,0.019206],["M-MZ-707","707","Apartamento",7,68.13,60.03,89.08,0.013643],["M-MZ-708","708","Apartamento",7,67.24,62.24,88.41,0.013783],["M-MZ-801","801","Apartamento",8,100.4,95.76,132.47,0.020882],["M-MZ-802","802","Apartamento",8,101.93,97.37,134.52,0.021216],["M-MZ-803","803","Apartamento",8,90.77,77.13,118.22,0.017873],["M-MZ-804","804","Apartamento",8,68.02,59.92,88.94,0.01362],["M-MZ-805","805","Apartamento",8,93.4,87.99,123.05,0.019308],["M-MZ-806","806","Apartamento",8,92.93,87.49,122.43,0.019206],["M-MZ-807","807","Apartamento",8,68.13,60.03,89.08,0.013643],["M-MZ-808","808","Apartamento",8,67.24,62.24,88.41,0.013783],["M-MZ-BOX-S01","Box S01","Box simples","",12,"",21.35,0.001954],["M-MZ-BOX-S02","Box S02","Box simples","",12,"",21.35,0.001954],["M-MZ-BOX-S03","Box S03","Box simples","",12.5,"",22.24,0.002035],["M-MZ-BOX-S04","Box S04","Box simples","",13.97,"",24.85,0.002274],["M-MZ-BOX-S05","Box S05","Box simples","",15.47,"",27.52,0.002518],["M-MZ-BOX-S06","Box S06","Box simples","",12.37,"",22.01,0.002014],["M-MZ-BOX-S07","Box S07","Box PCD","",12,"",21.35,0.001954],["M-MZ-BOX-D08","Box D08","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D09","Box D09","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D10","Box D10","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D11","Box D11","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D12","Box D12","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D13","Box D13","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D14","Box D14","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D15","Box D15","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D16","Box D16","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D17","Box D17","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D18","Box D18","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D19","Box D19","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D20","Box D20","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D21","Box D21","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D22","Box D22","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D23","Box D23","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D24","Box D24","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-S25","Box S25","Box simples","",12,"",21.35,0.001954],["M-MZ-BOX-S26","Box S26","Box simples","",12,"",21.35,0.001954],["M-MZ-BOX-S27","Box S27","Box simples","",12,"",21.35,0.001954],["M-MZ-BOX-S28","Box S28","Box PCD","",12,"",21.35,0.001953],["M-MZ-BOX-S29","Box S29","Box simples","",13.2,"",23.49,0.002149],["M-MZ-BOX-S30","Box S30","Box simples","",13.2,"",23.49,0.002149],["M-MZ-BOX-S31","Box S31","Box simples","",13.2,"",23.49,0.002149],["M-MZ-BOX-S32","Box S32","Box simples","",13.2,"",23.49,0.002149],["M-MZ-BOX-S33","Box S33","Box simples","",13.2,"",23.49,0.002149],["M-MZ-BOX-S34","Box S34","Box simples","",12,"",21.35,0.001954],["M-MZ-BOX-S35","Box S35","Box simples","",12,"",21.35,0.001954],["M-MZ-BOX-S36","Box S36","Box simples","",12,"",21.35,0.001954],["M-MZ-BOX-S37","Box S37","Box simples","",12,"",21.35,0.001954],["M-MZ-BOX-D38","Box D38","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D39","Box D39","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D40","Box D40","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D41","Box D41","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D42","Box D42","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D43","Box D43","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D44","Box D44","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D45","Box D45","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D46","Box D46","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D47","Box D47","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D48","Box D48","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D49","Box D49","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-S50","Box S50","Box simples","",12,"",21.35,0.001954],["M-MZ-BOX-S51","Box S51","Box simples","",12,"",21.35,0.001954],["M-MZ-BOX-S52","Box S52","Box simples","",12.17,"",21.66,0.001982],["M-MZ-BOX-S53","Box S53","Box simples","",15.58,"",27.74,0.002542]];
+
+function configurarTudo() {
+  criarAbasIndicadores();
+  cadastrarPilotoMiguelZabaleta();
+}
 
 function cadastrarPilotoMiguelZabaleta() {
   const emp = 'Residencial Miguel Zabaleta';
