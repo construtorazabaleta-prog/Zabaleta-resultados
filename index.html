@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Resultados Zabaleta</title>
+<script>try{if(localStorage.getItem('zb_tema')==='claro')document.documentElement.classList.add('light')}catch(e){}</script>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700;800&family=Barlow:wght@300;400;500&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
 <style>
@@ -68,6 +69,23 @@ html,body{min-height:100%;background:var(--bg);color:var(--t);font-family:'Barlo
 .card.green .klbl{color:rgba(255,255,255,.4)}
 .card.green .kval{color:#7abf7a}
 .card.green .ksub{color:rgba(255,255,255,.4)}
+
+/* ── MODO CLARO ── */
+html.light{--bg:#f4f2ef;--bg2:#ffffff;--bg3:#f1eeea;--bg4:#e7e3de;--b:rgba(0,0,0,.09);--b2:rgba(0,0,0,.17);
+  --t:#1f1c1a;--t2:#57524c;--t3:#8b857e;--red3:rgba(139,46,46,.08);--blue:#3d6fb8;--green:#3d7a3d}
+html.light .up{color:#2f7d32}html.light .dn{color:#b03a3a}html.light .am{color:#9a6a10}
+html.light .card.green .klbl,html.light .card.green .ksub{color:rgba(0,0,0,.45)}
+html.light .card.green .kval{color:#2f7d32}
+html.light td{border-bottom-color:rgba(0,0,0,.06)}
+html.light tr:hover td{background:rgba(0,0,0,.025)}
+html.light .tg{background:rgba(74,140,74,.14);color:#2f7d32}
+html.light .ty{background:rgba(201,148,58,.18);color:#8a5d0c}
+html.light .tr2{background:rgba(180,60,60,.12);color:#a83434}
+html.light .tgray{background:rgba(0,0,0,.06)}
+html.light .rx-demo{color:#8a5d0c}
+html.light #rx-toast{background:#fff}
+html.light .rx-bulk{box-shadow:0 6px 20px rgba(0,0,0,.12)}
+html.light .card{box-shadow:0 1px 2px rgba(0,0,0,.04)}
 
 /* ── DRAWER ── */
 .drawer{overflow:hidden;max-height:0;transition:max-height .35s cubic-bezier(.4,0,.2,1);margin-bottom:0}
@@ -178,6 +196,7 @@ td.c{text-align:center}
   <!-- AÇÕES -->
   <div style="margin-left:auto;display:flex;gap:7px;align-items:center">
     <div id="last-update-badge" class="tpill" style="color:var(--t3)">Carregando...</div>
+    <button id="tema-btn" onclick="zbTema()" title="Alternar modo claro / escuro" style="font-size:12px;padding:3px 10px;background:var(--bg3);border:1px solid var(--b);border-radius:4px;color:var(--t2);cursor:pointer">☀ Claro</button>
     <button onclick="loadAllSheets()" style="font-size:11px;padding:3px 10px;background:var(--bg3);border:1px solid var(--b);border-radius:4px;color:var(--t3);cursor:pointer">↺</button>
   </div>
 </div>
@@ -5744,6 +5763,30 @@ function rxParcDel(id) { if (confirm('Excluir esta parcela? Fica registrado no h
 // Piloto: Residencial Miguel Zabaleta (Quadro II NBR 12721) para os dados de exemplo
 const RX_PILOTO_MZ = [["M-MZ-301","301","Apartamento",3,100.4,95.76,132.47,0.020882],["M-MZ-302","302","Apartamento",3,101.93,97.37,134.52,0.021216],["M-MZ-303","303","Apartamento",3,90.77,77.13,118.22,0.017873],["M-MZ-304","304","Apartamento",3,68.02,59.92,88.94,0.01362],["M-MZ-305","305","Apartamento",3,93.4,87.99,123.05,0.019308],["M-MZ-306","306","Apartamento",3,92.93,87.49,122.43,0.019206],["M-MZ-307","307","Apartamento",3,68.13,60.03,89.08,0.013643],["M-MZ-308","308","Apartamento",3,67.24,62.24,88.41,0.013783],["M-MZ-401","401","Apartamento",4,100.4,95.76,132.47,0.020882],["M-MZ-402","402","Apartamento",4,101.93,97.37,134.52,0.021216],["M-MZ-403","403","Apartamento",4,90.77,77.13,118.22,0.017873],["M-MZ-404","404","Apartamento",4,68.02,59.92,88.94,0.01362],["M-MZ-405","405","Apartamento",4,93.4,87.99,123.05,0.019308],["M-MZ-406","406","Apartamento",4,92.93,87.49,122.43,0.019206],["M-MZ-407","407","Apartamento",4,68.13,60.03,89.08,0.013643],["M-MZ-408","408","Apartamento",4,67.24,62.24,88.41,0.013783],["M-MZ-501","501","Apartamento",5,100.4,95.76,132.47,0.020882],["M-MZ-502","502","Apartamento",5,101.93,97.37,134.52,0.021216],["M-MZ-503","503","Apartamento",5,90.77,77.13,118.22,0.017873],["M-MZ-504","504","Apartamento",5,68.02,59.92,88.94,0.01362],["M-MZ-505","505","Apartamento",5,93.4,87.99,123.05,0.019308],["M-MZ-506","506","Apartamento",5,92.93,87.49,122.43,0.019206],["M-MZ-507","507","Apartamento",5,68.13,60.03,89.08,0.013643],["M-MZ-508","508","Apartamento",5,67.24,62.24,88.41,0.013783],["M-MZ-601","601","Apartamento",6,100.4,95.76,132.47,0.020882],["M-MZ-602","602","Apartamento",6,101.93,97.37,134.52,0.021216],["M-MZ-603","603","Apartamento",6,90.77,77.13,118.22,0.017873],["M-MZ-604","604","Apartamento",6,68.02,59.92,88.94,0.01362],["M-MZ-605","605","Apartamento",6,93.4,87.99,123.05,0.019308],["M-MZ-606","606","Apartamento",6,92.93,87.49,122.43,0.019206],["M-MZ-607","607","Apartamento",6,68.13,60.03,89.08,0.013643],["M-MZ-608","608","Apartamento",6,67.24,62.24,88.41,0.013783],["M-MZ-701","701","Apartamento",7,100.4,95.76,132.47,0.020882],["M-MZ-702","702","Apartamento",7,101.93,97.37,134.52,0.021216],["M-MZ-703","703","Apartamento",7,90.77,77.13,118.22,0.017873],["M-MZ-704","704","Apartamento",7,68.02,59.92,88.94,0.01362],["M-MZ-705","705","Apartamento",7,93.4,87.99,123.05,0.019308],["M-MZ-706","706","Apartamento",7,92.93,87.49,122.43,0.019206],["M-MZ-707","707","Apartamento",7,68.13,60.03,89.08,0.013643],["M-MZ-708","708","Apartamento",7,67.24,62.24,88.41,0.013783],["M-MZ-801","801","Apartamento",8,100.4,95.76,132.47,0.020882],["M-MZ-802","802","Apartamento",8,101.93,97.37,134.52,0.021216],["M-MZ-803","803","Apartamento",8,90.77,77.13,118.22,0.017873],["M-MZ-804","804","Apartamento",8,68.02,59.92,88.94,0.01362],["M-MZ-805","805","Apartamento",8,93.4,87.99,123.05,0.019308],["M-MZ-806","806","Apartamento",8,92.93,87.49,122.43,0.019206],["M-MZ-807","807","Apartamento",8,68.13,60.03,89.08,0.013643],["M-MZ-808","808","Apartamento",8,67.24,62.24,88.41,0.013783],["M-MZ-BOX-S01","Box S01","Box simples","",12,"",21.35,0.001954],["M-MZ-BOX-S02","Box S02","Box simples","",12,"",21.35,0.001954],["M-MZ-BOX-S03","Box S03","Box simples","",12.5,"",22.24,0.002035],["M-MZ-BOX-S04","Box S04","Box simples","",13.97,"",24.85,0.002274],["M-MZ-BOX-S05","Box S05","Box simples","",15.47,"",27.52,0.002518],["M-MZ-BOX-S06","Box S06","Box simples","",12.37,"",22.01,0.002014],["M-MZ-BOX-S07","Box S07","Box PCD","",12,"",21.35,0.001954],["M-MZ-BOX-D08","Box D08","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D09","Box D09","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D10","Box D10","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D11","Box D11","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D12","Box D12","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D13","Box D13","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D14","Box D14","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D15","Box D15","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D16","Box D16","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D17","Box D17","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D18","Box D18","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D19","Box D19","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D20","Box D20","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D21","Box D21","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D22","Box D22","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D23","Box D23","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D24","Box D24","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-S25","Box S25","Box simples","",12,"",21.35,0.001954],["M-MZ-BOX-S26","Box S26","Box simples","",12,"",21.35,0.001954],["M-MZ-BOX-S27","Box S27","Box simples","",12,"",21.35,0.001954],["M-MZ-BOX-S28","Box S28","Box PCD","",12,"",21.35,0.001953],["M-MZ-BOX-S29","Box S29","Box simples","",13.2,"",23.49,0.002149],["M-MZ-BOX-S30","Box S30","Box simples","",13.2,"",23.49,0.002149],["M-MZ-BOX-S31","Box S31","Box simples","",13.2,"",23.49,0.002149],["M-MZ-BOX-S32","Box S32","Box simples","",13.2,"",23.49,0.002149],["M-MZ-BOX-S33","Box S33","Box simples","",13.2,"",23.49,0.002149],["M-MZ-BOX-S34","Box S34","Box simples","",12,"",21.35,0.001954],["M-MZ-BOX-S35","Box S35","Box simples","",12,"",21.35,0.001954],["M-MZ-BOX-S36","Box S36","Box simples","",12,"",21.35,0.001954],["M-MZ-BOX-S37","Box S37","Box simples","",12,"",21.35,0.001954],["M-MZ-BOX-D38","Box D38","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D39","Box D39","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D40","Box D40","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D41","Box D41","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D42","Box D42","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D43","Box D43","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D44","Box D44","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D45","Box D45","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D46","Box D46","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D47","Box D47","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D48","Box D48","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D49","Box D49","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-S50","Box S50","Box simples","",12,"",21.35,0.001954],["M-MZ-BOX-S51","Box S51","Box simples","",12,"",21.35,0.001954],["M-MZ-BOX-S52","Box S52","Box simples","",12.17,"",21.66,0.001982],["M-MZ-BOX-S53","Box S53","Box simples","",15.58,"",27.74,0.002542]];
 
+
+
+// ══════ MODO CLARO / ESCURO ══════
+function zbClaro() { return document.documentElement.classList.contains('light'); }
+function zbTemaBtn() { const b = document.getElementById('tema-btn'); if (b) b.textContent = zbClaro() ? '☾ Escuro' : '☀ Claro'; }
+function zbTema() {
+  document.documentElement.classList.toggle('light');
+  try { localStorage.setItem('zb_tema', zbClaro() ? 'claro' : 'escuro'); } catch (e) {}
+  zbTemaBtn();
+  if (window.Chart) Object.values(Chart.instances || {}).forEach(c => { try { c.update('none'); } catch (e) {} });
+}
+if (window.Chart) Chart.register({
+  id: 'zbTema',
+  beforeUpdate(chart) {
+    const claro = zbClaro(), o = chart.options || {};
+    Object.values(o.scales || {}).forEach(sc => {
+      if (sc.grid && sc.grid.display !== false) sc.grid.color = claro ? 'rgba(0,0,0,.07)' : 'rgba(255,255,255,.04)';
+      if (sc.ticks) sc.ticks.color = claro ? '#6b665f' : '#5e5c58';
+    });
+    const lg = o.plugins && o.plugins.legend && o.plugins.legend.labels;
+    if (lg) lg.color = claro ? '#57524c' : '#9a9490';
+  },
+});
+zbTemaBtn();
 </script>
 
 <!-- LOADING OVERLAY -->
