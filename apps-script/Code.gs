@@ -31,7 +31,6 @@
 // ════════════════════════════════════════════════════════════════════════════
 // CONFIGURAÇÃO
 // ════════════════════════════════════════════════════════════════════════════
-const CUB_BASE = { mes: '2026-11', valor: 3427.68 }; // CUB próprio de referência
 const INCC_M_SGS = 7456;                               // INCC-M (FGV) no SGS do Banco Central
 const BULK_INTERVALO_MS = 3300;                        // Bulk Data: ~20 req/min
 const TEMPO_MAX_MS = 4.5 * 60 * 1000;                  // Apps Script corta em 6 min
@@ -294,46 +293,71 @@ function continuarSincronizacao() {
 // CUB(m) = CUB(m-1) × (1 + INCC-M(m)).  Para trás da base: CUB(m-1) = CUB(m) / (1 + INCC-M(m)).
 // Meses sem INCC publicado repetem o último CUB (status "estimado").
 // ════════════════════════════════════════════════════════════════════════════
-function atualizarCUB() {
-  const url = `https://api.bcb.gov.br/dados/serie/bcdata.sgs.${INCC_M_SGS}/dados?formato=json&dataInicial=01/01/2015`;
-  const r = UrlFetchApp.fetch(url, { muteHttpExceptions: true });
-  if (r.getResponseCode() !== 200) throw new Error('BCB/SGS respondeu ' + r.getResponseCode());
-  const serie = JSON.parse(r.getContentText()); // [{data:'01/11/2026', valor:'0.30'}, ...]
-  const tabela = calcularCUB_(serie, CUB_BASE, 24);
-  const sh = aba_(ABA.cub);
-  sh.clear();
-  sh.getRange(1, 1, tabela.length + 1, 4).setNumberFormat('@')
-    .setValues([['mes', 'incc_m_pct', 'cub', 'status']].concat(tabela));
-  setMeta_('cub_atualizado_em', new Date().toISOString());
-  log_(`CUB atualizado: ${tabela.length} meses.`);
+// Tabela do CUB próprio da Zabaleta (planilha "TABELA DO CUB/RS"): [mês, CUB, % aplicado para chegar no mês seguinte]
+// Fica na aba "CUB_tabela", que pode ser editada. Os meses seguintes ao último preenchido são calculados
+// pelo INCC-M (FGV) publicado no Banco Central: CUB(m) = CUB(m-1) × (1 + INCC-M(m-1)).
+const CUB_TABELA_ZABALETA = [["2015-01",1589.79,0.7],["2015-02",1600.92,0.5],["2015-03",1608.92,0.36],["2015-04",1614.71,0.65],["2015-05",1625.21,0.45],["2015-06",1632.52,1.87],["2015-07",1663.05,0.66],["2015-08",1674.03,0.8],["2015-09",1687.42,0.22],["2015-10",1691.12,0.27],["2015-11",1695.69,0.4],["2015-12",1702.47,0.12],["2016-01",1704.51,0.32],["2016-02",1709.97,0.52],["2016-03",1718.86,0.79],["2016-04",1732.44,0.41],["2016-05",1739.54,0.19],["2016-06",1742.85,1.52],["2016-07",1769.34,1.09],["2016-08",1788.62,0.26],["2016-09",1793.27,0.37],["2016-10",1799.9,0.17],["2016-11",1802.96,0.17],["2016-12",1806.02,0.36],["2017-01",1812.52,0.29],["2017-02",1817.78,0.53],["2017-03",1827.42,0.36],["2017-04",1833.99,-0.08],["2017-05",1832.53,0.13],["2017-06",1834.91,1.36],["2017-07",1859.86,0.22],["2017-08",1863.96,0.4],["2017-09",1871.41,0.14],["2017-10",1874.02,0.19],["2017-11",1877.58,0.28],["2017-12",1882.84,0.14],["2018-01",1885.48,0.28],["2018-02",1890.75,0.14],["2018-03",1893.4,0.23],["2018-04",1897.76,0.28],["2018-05",1903.07,0.3],["2018-06",1908.78,0.76],["2018-07",1923.29,0.72],["2018-08",1937.13,0.3],["2018-09",1942.95,0.17],["2018-10",1946.24,0.33],["2018-11",1952.66,0.26],["2018-12",1957.74,0.13],["2019-01",1960.28,0.4],["2019-02",1968.12,0.19],["2019-03",1971.86,0.19],["2019-04",1975.61,0.49],["2019-05",1985.29,0.09],["2019-06",1987.08,0.44],["2019-07",1995.82,0.91],["2019-08",2013.98,0.34],["2019-09",2020.83,0.6],["2019-10",2032.94,0.12],["2019-11",2035.38,0.15],["2019-12",2038.44,0.14],["2020-01",2041.29,0.26],["2020-02",2046.6,0.35],["2020-03",2053.76,0.38],["2020-04",2061.57,0.18],["2020-05",2065.28,0.21],["2020-06",2069.61,0.32],["2020-07",2076.24,0.84],["2020-08",2093.68,0.82],["2020-09",2110.85,1.15],["2020-10",2135.11,1.69],["2020-11",2171.19,1.29],["2020-12",2199.2,0.88],["2021-01",2218.55,0.93],["2021-02",2239.19,1.07],["2021-03",2263.15,2.0],["2021-04",2308.41,0.95],["2021-05",2330.34,1.8],["2021-06",2372.29,2.3],["2021-07",2426.85,1.24],["2021-08",2456.94,0.56],["2021-09",2470.7,0.56],["2021-10",2484.53,0.8],["2021-11",2504.4,0.71],["2021-12",2522.18,0.3],["2022-01",2529.75,0.64],["2022-02",2545.94,0.48],["2022-03",2558.16,0.73],["2022-04",2576.84,0.87],["2022-05",2599.25,1.49],["2022-06",2637.98,2.81],["2022-07",2712.11,1.16],["2022-08",2743.57,0.33],["2022-09",2752.62,0.1],["2022-10",2755.37,0.04],["2022-11",2756.47,0.14],["2022-12",2760.33,0.27],["2023-01",2767.78,0.32],["2023-02",2776.64,0.21],["2023-03",2782.47,0.18],["2023-04",2787.48,0.23],["2023-05",2793.89,0.4],["2023-06",2805.06,0.85],["2023-07",2828.91,0.06],["2023-08",2830.6,0.24],["2023-09",2837.4,0.24],["2023-10",2844.2,0.2],["2023-11",2849.89,0.1],["2023-12",2852.74,0.26],["2024-01",2860.15,0.23],["2024-02",2866.73,0.2],["2024-03",2872.46,0.24],["2024-04",2879.36,0.41],["2024-05",2891.16,0.59],["2024-06",2908.22,0.93],["2024-07",2935.27,0.69],["2024-08",2955.52,0.64],["2024-09",2974.44,0.61],["2024-10",2992.57,0.67],["2024-11",3012.62,0.44],["2024-12",3025.88,0.51],["2025-01",3041.31,0.71],["2025-02",3062.9,0.51],["2025-03",3078.52,0.38],["2025-04",3090.22,0.59],["2025-05",3108.45,0.26],["2025-06",3116.54,0.96],["2025-07",3146.45,0.91],["2025-08",3175.09,0.7],["2025-09",3197.31,0.21],["2025-10",3204.03,0.21],["2025-11",3210.76,0.29],["2025-12",3220.07,0.21],["2026-01",3226.83,0.63],["2026-02",3247.16,0.34],["2026-03",3258.2,0.36],["2026-04",3269.93,1.04],["2026-05",3303.93,0.77],["2026-06",3329.38,0.85],["2026-07",3357.67,0.62],["2026-08",3378.49,0.85],["2026-09",3407.21,0.25],["2026-10",3415.73,0.35],["2026-11",3427.68,null]];
+const ABA_CUB_TABELA = 'CUB_tabela';
+
+function tabelaCubPropria_() {
+  const ss = SpreadsheetApp.getActive();
+  let sh = ss.getSheetByName(ABA_CUB_TABELA);
+  if (!sh) {
+    sh = ss.insertSheet(ABA_CUB_TABELA);
+    sh.getRange(1, 1, 1, 3).setValues([['mes (aaaa-mm)', 'CUB (R$)', '% para o mês seguinte']]).setFontWeight('bold').setBackground('#d9d2e9');
+    sh.getRange(2, 1, CUB_TABELA_ZABALETA.length, 1).setNumberFormat('@');
+    sh.getRange(2, 1, CUB_TABELA_ZABALETA.length, 3).setValues(CUB_TABELA_ZABALETA.map(r => [r[0], r[1], r[2] === null ? '' : r[2]]));
+    sh.setFrozenRows(1);
+  }
+  if (sh.getLastRow() < 2) return [];
+  return sh.getRange(2, 1, sh.getLastRow() - 1, 3).getValues()
+    .map(r => [r[0] instanceof Date ? Utilities.formatDate(r[0], 'America/Sao_Paulo', 'yyyy-MM') : String(r[0]).slice(0, 7), num_(r[1]), r[2] === '' ? null : num_(r[2])])
+    .filter(r => /^\d{4}-\d{2}$/.test(r[0]) && r[1] > 0);
 }
 
-/** Função pura (testável): série SGS -> [[mes, incc, cub, status], ...] */
-function calcularCUB_(serie, base, mesesFuturos) {
-  const incc = {};
-  serie.forEach(p => {
-    const [d, m, a] = p.data.split('/');
-    incc[`${a}-${m}`] = Number(String(p.valor).replace(',', '.'));
-  });
-  const meses = Object.keys(incc).sort();
+function atualizarCUB() {
+  const tabela = tabelaCubPropria_();
+  let serie = [];
+  try {
+    const url = `https://api.bcb.gov.br/dados/serie/bcdata.sgs.${INCC_M_SGS}/dados?formato=json&dataInicial=01/01/2015`;
+    const r = UrlFetchApp.fetch(url, { muteHttpExceptions: true });
+    if (r.getResponseCode() === 200) serie = JSON.parse(r.getContentText()); // [{data:'01/11/2026', valor:'0.30'}, ...]
+    else log_('BCB/SGS respondeu ' + r.getResponseCode() + ' (CUB segue só com a tabela)');
+  } catch (e) { log_('BCB/SGS indisponível: ' + e.message); }
+  const out = calcularCUB_(tabela, serie, 24);
+  const sh = aba_(ABA.cub);
+  sh.clear();
+  sh.getRange(1, 1, out.length + 1, 4).setNumberFormat('@')
+    .setValues([['mes', 'incc_m_pct', 'cub', 'status']].concat(out));
+  setMeta_('cub_atualizado_em', new Date().toISOString());
+  log_(`CUB atualizado: ${out.length} meses.`);
+}
+
+/** Função pura (testável): tabela própria + série SGS -> [[mes, %, cub, status], ...]
+ *  status: tabela (veio da tabela da Zabaleta) | calculado (tabela + INCC-M) | estimado (sem índice ainda, repete o anterior) */
+function calcularCUB_(tabela, serie, mesesFuturos) {
   const add = (ym, n) => { const [a, m] = ym.split('-').map(Number); const d = new Date(Date.UTC(a, m - 1 + n, 1)); return d.toISOString().slice(0, 7); };
-  const primeiro = meses[0] < base.mes ? meses[0] : base.mes;
-  const ultimoPub = meses[meses.length - 1];
+  const tab = {}; tabela.forEach(([m, v, p]) => { tab[m] = { v, p }; });
+  const incc = {};
+  (serie || []).forEach(p => { const [d, m, a] = p.data.split('/'); incc[`${a}-${m}`] = Number(String(p.valor).replace(',', '.')); });
+  const meses = Object.keys(tab).sort();
+  if (!meses.length) return [];
   const hoje = new Date().toISOString().slice(0, 7);
-  let ultimo = add(ultimoPub > hoje ? ultimoPub : hoje, mesesFuturos);
-  const cub = {}, status = {};
-  cub[base.mes] = base.valor; status[base.mes] = 'base';
-  for (let m = base.mes; m > primeiro; m = add(m, -1)) {         // para trás
-    const i = incc[m] !== undefined ? incc[m] : 0;
-    cub[add(m, -1)] = cub[m] / (1 + i / 100);
-    status[add(m, -1)] = 'publicado';
+  const ultimo = add(meses[meses.length - 1] > hoje ? meses[meses.length - 1] : hoje, mesesFuturos);
+  const pctDe = m => (tab[m] && tab[m].p !== null && tab[m].p !== undefined) ? tab[m].p : (incc[m] !== undefined ? incc[m] : null);
+  const out = [], cub = {};
+  for (let m = meses[0]; m <= ultimo; m = add(m, 1)) {
+    let status;
+    if (tab[m]) { cub[m] = tab[m].v; status = 'tabela'; }
+    else {
+      const ant = add(m, -1), p = pctDe(ant);
+      cub[m] = cub[ant] * (1 + (p === null ? 0 : p) / 100);
+      status = p === null ? 'estimado' : 'calculado';
+    }
+    const p = pctDe(m);
+    out.push([m, p === null ? '' : p, Math.round(cub[m] * 100) / 100, status]);
   }
-  for (let m = add(base.mes, 1); m <= ultimo; m = add(m, 1)) {    // para frente
-    const pub = incc[m] !== undefined;
-    cub[m] = cub[add(m, -1)] * (1 + (pub ? incc[m] : 0) / 100);
-    status[m] = pub ? 'publicado' : 'estimado';
-  }
-  return Object.keys(cub).sort().map(m => [m, incc[m] !== undefined ? incc[m] : '', Math.round(cub[m] * 100) / 100, status[m]]);
+  return out;
 }
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -421,6 +445,7 @@ const UNID_MANUAIS = ['codigo_zabaleta', 'valor_lancamento', 'financeiro_manual'
   'escritura', 'data_escritura', 'matricula', 'cartorio',
   'area_privativa_coberta', 'area_total', 'fracao_ideal', 'vinculada_a', 'valor_vinculo',
   'corretor', 'imobiliaria', 'gerente', 'tipo_venda', 'campanha', 'valor_tabela_venda', 'valor_dacao',
+  'endereco', 'custo_mensal', 'origem_dacao',   // imóveis recebidos em dação (uid M-DA-...)
   'observacoes', 'tags']; // manuais
 // vinculada_a: no box, o uid do apto/sala ao qual ele pertence; valor_vinculo: + ou − R$ dessa operação
 // Em unidades manuais (uid "M-...") estes campos, que no Sienge vêm da sincronização, também são editáveis:
@@ -622,7 +647,7 @@ function histAppend_(linhas) {
   const ordenadas = rows.map(r => t.cab.map(c => r[HIST_COLS.indexOf(c)] ?? ''));
   t.sh.getRange(t.sh.getLastRow() + 1, 1, ordenadas.length, t.cab.length).setValues(ordenadas);
 }
-const NUMERICOS_ = ['valor_lancamento', 'vmd_valor', 'valor_vinculo', 'valor_tabela_venda', 'valor_dacao', 'contrato_valor', 'area_privativa', 'area_privativa_coberta', 'area_total', 'fracao_ideal', 'valor', 'valor_recebido'];
+const NUMERICOS_ = ['valor_lancamento', 'vmd_valor', 'valor_vinculo', 'custo_mensal', 'valor_tabela_venda', 'valor_dacao', 'contrato_valor', 'area_privativa', 'area_privativa_coberta', 'area_total', 'fracao_ideal', 'valor', 'valor_recebido'];
 function valorCampo_(k, v) {
   if (v === null || v === undefined) return '';
   if (NUMERICOS_.includes(k)) return v === '' ? '' : num_(v);
