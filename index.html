@@ -1706,6 +1706,10 @@ td.c{text-align:center}
   .rx-ro div b{display:block;font-size:10px;color:var(--t3);text-transform:uppercase;letter-spacing:.7px;font-weight:400;margin-bottom:3px}
   .rx-emp{display:none;align-items:center;gap:10px;flex-wrap:wrap;background:var(--bg2);border:1px solid var(--b);border-radius:8px;padding:10px 14px;margin-bottom:12px;font-size:12px;color:var(--t2)}
   .rx-emp.on{display:flex}
+  .rx-modal{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:150;display:none;align-items:flex-start;justify-content:center;padding:36px 18px;overflow-y:auto}
+  .rx-modal.on{display:flex}
+  .rx-modal-box{width:min(1240px,100%);margin:0 0 36px;box-shadow:0 18px 60px rgba(0,0,0,.5);border-color:var(--b2)}
+  html.light .rx-modal{background:rgba(30,28,26,.35)}
   #rx-toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:#1e1e1e;border:1px solid var(--gold);color:var(--t);padding:10px 18px;border-radius:8px;font-size:13px;z-index:200;display:none;box-shadow:0 8px 28px rgba(0,0,0,.5)}
   #rx-t-unid tr.rx-acc td{opacity:.5;font-size:11.5px;padding-top:4px;padding-bottom:4px}
   #rx-t-unid tr.rx-acc:hover td{opacity:.9}
@@ -1754,7 +1758,7 @@ td.c{text-align:center}
     <button class="mf" onclick="RX.sel.clear();rxRender()">Limpar seleção</button>
   </div>
 
-  <div class="rx-box" id="rx-u-ficha" style="display:none;scroll-margin-top:70px"></div>
+  <div class="rx-modal" id="rx-u-modal" onclick="if (event.target === this) rxFecharFicha()"><div class="rx-box rx-modal-box" id="rx-u-ficha"></div></div>
 
   <div class="rx-box"><h4>Unidades</h4><div class="sub" id="rx-u-sub">Marque as caixas para alterar várias de uma vez. Clique na linha para abrir a ficha.</div>
     <div class="tw"><table><thead><tr>
@@ -5819,15 +5823,23 @@ function rxRenderUnid() {
 
 function rxAbrirUnid(uid) {
   RX.unidSel = RX.unidSel === String(uid) ? null : String(uid);
-  if (RX.unidSel === null) document.getElementById('rx-u-ficha').style.display = 'none';
+  if (RX.unidSel === null) rxModalFechar();
   rxRenderUnid();
-  if (RX.unidSel !== null) document.getElementById('rx-u-ficha').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  if (RX.unidSel !== null) document.getElementById('rx-u-modal').scrollTop = 0;
 }
 
 // ── ficha ──
+function rxModalAbrir(sc) {
+  const m = document.getElementById('rx-u-modal');
+  m.classList.add('on'); document.body.style.overflow = 'hidden';
+  if (sc) m.scrollTop = sc;
+}
+function rxModalFechar() { document.getElementById('rx-u-modal').classList.remove('on'); document.body.style.overflow = ''; }
+function rxFecharFicha() { if (RX.unidSel !== null) { RX.unidSel = null; rxModalFechar(); rxRenderUnid(); } else rxModalFechar(); }
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.getElementById('rx-u-modal') && document.getElementById('rx-u-modal').classList.contains('on')) rxFecharFicha(); });
 function rxFichaUnid(uid) {
   const u = RX.unidades.find(x => String(x.uid) === String(uid)), el = document.getElementById('rx-u-ficha');
-  if (!u) { el.style.display = 'none'; return; }
+  if (!u) { rxFecharFicha(); return; }
   const hoje = rxIso(new Date()), res = rxResumoUnid(u, hoje), d = rxDims(u, hoje, res), man = rxManual(u);
   const emp = RX.emps[u.empreendimento] || {}, lanc = String(emp.data_lancamento || '').slice(0, 10);
   const num2 = v => rxNum(v) ? rxNum(v).toLocaleString('pt-BR', { maximumFractionDigits: 6 }) : '—';
@@ -5842,11 +5854,11 @@ function rxFichaUnid(uid) {
   const livres = rxIsBox(u) ? [] : RX.unidades.filter(b => rxIsBox(b) && !b.vinculada_a && b.empreendimento === u.empreendimento)
     .sort((a, b) => String(a.unidade).localeCompare(String(b.unidade), 'pt-BR', { numeric: true }));
   const parc = res.ps.slice().sort((a, b) => a.venc < b.venc ? -1 : 1);
-  el.style.display = '';
+  const modal = document.getElementById('rx-u-modal'), sc = modal.classList.contains('on') ? modal.scrollTop : 0;
   el.innerHTML = `<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px">
       <h4 style="font-size:18px;margin:0">${rxEsc(u.empreendimento)} · ${rxEsc(u.unidade)}</h4>${rxDimsTags(d, res)}
       <span class="sec-sub">${man ? 'Unidade manual' : 'ID Sienge'} ${rxEsc(u.uid)}</span>
-      <button class="mf" style="margin-left:auto" onclick="rxAbrirUnid('${rxEsc(uid)}')">✕ fechar</button></div>
+      <button class="mf" style="margin-left:auto" onclick="rxFecharFicha()">✕ fechar</button></div>
     <div style="font-family:'Barlow Condensed',sans-serif;font-size:13px;letter-spacing:.6px;color:var(--gold);margin-bottom:14px">${rxEsc(rxDimsTexto(d))}</div>
     <div class="rx-ro">
       ${ro('Tipo', rxEsc(u.tipo))}${ro('Andar', rxEsc(u.andar))}${ro('Área privativa', u.area_privativa ? num2(u.area_privativa) + ' m²' : '')}
@@ -5860,6 +5872,10 @@ function rxFichaUnid(uid) {
         + (u.vinculada_a ? ro('Valor do vínculo', rxVincFmt(u.valor_vinculo)) : '') : ''}
       ${!rxIsBox(u) && boxes.length ? ro('Vínculos de box', rxVincFmt(somaVinc)) + ro('Venda + vínculos', rxNum(u.contrato_valor) ? rxFmtFull(rxNum(u.contrato_valor) + somaVinc) : '—') : ''}
     </div>
+    <div class="drawer-title" style="margin-bottom:8px">Editar</div>
+    <div class="rx-form">${rxCamposFicha(u).map(k => `<label>${RX_CAMPOS[k].rot}${rxInput(k, u[k], 'rx-f-' + k, RX_CAMPOS[k].soManual && !man, u.empreendimento)}</label>`).join('')}</div>
+    <div style="display:flex;gap:8px;align-items:center;margin-bottom:18px"><button class="mf active" onclick="rxSalvarFicha('${rxEsc(uid)}')">Salvar alterações</button>
+      <span style="font-size:11px;color:var(--t3)">Financeiro em "Automático" = quitada quando não há parcela em aberto.${man ? '' : ' Campos cinza vêm do Sienge.'}</span></div>
     ${rxIsDacao(u) ? `<div style="font-size:12px;color:var(--t2);margin-bottom:14px">Imóvel recebido em dação${u.origem_dacao ? ` na venda da unidade <span class="tag tb" style="cursor:pointer" onclick="rxAbrirUnid('${rxEsc(u.origem_dacao)}')">${rxEsc(rxUnidRot(u.origem_dacao))}</span>` : ''}${u.endereco ? ' · ' + rxEsc(u.endereco) : ''}${rxNum(u.custo_mensal) ? ` · custa <b class="dn">${rxFmtFull(rxNum(u.custo_mensal))}/mês</b>` : ''}</div>` : ''}
     ${!rxIsBox(u) && !rxIsDacao(u) ? `<div class="drawer-title" style="margin-bottom:8px">Imóveis recebidos em dação</div>
     <div style="margin-bottom:16px">
@@ -5896,10 +5912,6 @@ function rxFichaUnid(uid) {
         <span>Valor positivo soma, negativo desconta. Para vários boxes de uma vez, use a seleção na lista.</span>
       </div>
     </div>` : ''}
-    <div class="drawer-title" style="margin-bottom:8px">Editar</div>
-    <div class="rx-form">${rxCamposFicha(u).map(k => `<label>${RX_CAMPOS[k].rot}${rxInput(k, u[k], 'rx-f-' + k, RX_CAMPOS[k].soManual && !man, u.empreendimento)}</label>`).join('')}</div>
-    <div style="display:flex;gap:8px;align-items:center;margin-bottom:18px"><button class="mf active" onclick="rxSalvarFicha('${rxEsc(uid)}')">Salvar alterações</button>
-      <span style="font-size:11px;color:var(--t3)">Financeiro em "Automático" = quitada quando não há parcela em aberto.${man ? '' : ' Campos cinza vêm do Sienge.'}</span></div>
     ${(() => {
       const ev = RX.histUnid.filter(h => String(h.uid) === String(u.uid) && h.campo === 'valor_tabela').sort((a, b) => String(a.data).localeCompare(String(b.data)));
       if (!ev.length && !rxNum(u.valor_lancamento)) return '';
@@ -5948,6 +5960,7 @@ function rxFichaUnid(uid) {
         ${hist.length ? hist.map(h => `<tr><td>${rxDiaLbl(String(h.data).slice(0, 10))}/${String(h.data).slice(2, 4)}</td><td>${String(h.uid) !== String(u.uid) ? rxEsc(h.unidade) + ': ' : ''}${rxEsc((RX_CAMPOS[h.campo] || {}).rot || (/^vmd \d{4}-\d{2}$/.test(h.campo) ? 'VMD ' + rxMesLbl(h.campo.slice(4)) : String(h.campo).replace(/_/g, ' ')))}</td><td>${rxEsc(h.campo === 'vinculada_a' ? rxUnidRot(h.de) : h.de)}</td><td style="color:var(--t)">${rxEsc(h.campo === 'vinculada_a' ? (h.para ? rxUnidRot(h.para) : 'sem vínculo') : h.para)}</td><td style="color:var(--t3)">${rxEsc(h.quem || '')}</td></tr>`).join('')
           : '<tr><td colspan="5" style="color:var(--t3)">Sem mudanças registradas.</td></tr>'}</tbody></table></div></div>
     </div>`;
+  rxModalAbrir(sc);
 }
 async function rxSalvarFicha(uid) {
   const u = RX.unidades.find(x => String(x.uid) === String(uid)); if (!u) return;
