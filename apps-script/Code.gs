@@ -1,0 +1,763 @@
+/**
+ * RAIO-X ZABALETA: conector Sienge -> Google Sheets -> Resultados
+ * --------------------------------------------------------------------------
+ * Este script fica vinculado a uma planilha PRIVADA ("Zabaleta - Base Sienge").
+ * Ele:
+ *   1. Puxa contas a pagar (/outcome) e a receber (/income) da Bulk Data do Sienge
+ *   2. Normaliza tudo numa aba "fin_parcelas" (uma linha por parcela em aberto
+ *      e uma linha por baixa: pagamento ou recebimento)
+ *   3. Mantém a tabela do CUB próprio corrigida pelo INCC-M (BCB/SGS 7456)
+ *   4. Mantém o cadastro permanente de unidades (aba "cad_unidades") com cliente,
+ *      contrato e histórico de mudanças, puxados do Sienge
+ *   5. Publica os dados para o Resultados por um Web App protegido por chave
+ *   6. Recebe edições do Resultados (unidades, parcelas manuais, empreendimentos)
+ *      só com a chave de edição, e registra tudo no histórico com o autor
+ *
+ * Configuração (Projeto > Configurações do projeto > Propriedades do script):
+ *   SIENGE_SUBDOMAIN       zabaleta
+ *   SIENGE_USER            usuário de API do Sienge
+ *   SIENGE_PASS            senha do usuário de API
+ *   ACCESS_KEY             chave de LEITURA que o Resultados vai pedir (invente uma longa)
+ *   EDIT_KEY               chave de EDIÇÃO (outra, só para quem pode alterar unidades)
+ *   HIST_INICIO            (opcional) primeira data de vencimento a puxar. Padrão 2024-01-01
+ *   MESES_FUTURO           (opcional) quantos meses à frente puxar. Padrão 36
+ *   CORRECTION_INDEXER_ID  (opcional) indexador exigido pelo /outcome. Padrão 0
+ *
+ * Primeira execução: rode "diagnostico" e confira a aba "diagnostico".
+ * Os nomes dos campos do Sienge estão em CAMPOS, mais abaixo. Se algum
+ * vier com outro nome na base de vocês, ajuste só ali.
+ */
+
+// ════════════════════════════════════════════════════════════════════════════
+// CONFIGURAÇÃO
+// ════════════════════════════════════════════════════════════════════════════
+const CUB_BASE = { mes: '2026-11', valor: 3427.68 }; // CUB próprio de referência
+const INCC_M_SGS = 7456;                               // INCC-M (FGV) no SGS do Banco Central
+const BULK_INTERVALO_MS = 3300;                        // Bulk Data: ~20 req/min
+const TEMPO_MAX_MS = 4.5 * 60 * 1000;                  // Apps Script corta em 6 min
+const CHUNK_MESES = 3;                                 // cada chamada puxa 1 trimestre de vencimentos
+
+const ABA = {
+  parcelas: 'fin_parcelas',
+  staging: 'stg_parcelas',
+  cub: 'cub_mensal',
+  meta: 'meta',
+  log: 'log',
+  diag: 'diagnostico',
+  unidades: 'cad_unidades',
+  histUnid: 'hist_unidades',
+  emps: 'cad_empreendimentos',
+  parcM: 'parc_receber_manual',
+};
+
+const COLS = ['tipo', 'status', 'data', 'vencimento', 'valor', 'juros', 'multa', 'desconto',
+  'empresa', 'obra', 'contraparte', 'documento', 'titulo', 'parcela', 'categoria'];
+// tipo: P = pagar, R = receber
+// status: A = em aberto (data = vencimento, valor = saldo), B = baixado (data = data da baixa, valor = líquido)
+
+// Nomes candidatos de cada campo nas respostas da Bulk Data (primeiro que existir é usado)
+const CAMPOS = {
+  lista: ['data', 'results', 'content'],
+  baixas: ['payments', 'receipts', 'paymentsList', 'receiptsList'],
+  dataBaixa: ['paymentDate', 'receiptDate', 'operationDate', 'calculationDate', 'date'],
+  valorBaixa: ['netAmount', 'grossAmount', 'paidAmount', 'value', 'amount'],
+  juros: ['interestAmount', 'interest'],
+  multa: ['fineAmount', 'fine'],
+  desconto: ['discountAmount', 'discount'],
+  saldo: ['balanceAmount', 'correctedBalanceAmount', 'balance'],
+  original: ['originalAmount', 'amount', 'value'],
+  vencimento: ['dueDate', 'installmentDueDate'],
+  empresa: ['companyName', 'companyId'],
+  contraparteP: ['creditorName', 'supplierName', 'creditorId'],
+  contraparteR: ['customerName', 'clientName', 'customerId'],
+  documento: ['documentNumber', 'documentIdentificationId', 'document'],
+  titulo: ['billId', 'billNumber'],
+  parcela: ['installmentId', 'installmentNumber'],
+  obraLista: ['buildingsCosts', 'buildingCosts', 'costCenters', 'departmentsCosts'],
+  obraItem: ['buildingName', 'costCenterName', 'buildingId', 'costCenterId'],
+  obraTopo: ['buildingName', 'enterpriseName', 'costCenterName', 'businessAreaName', 'buildingId', 'costCenterId'],
+  categoriaLista: ['paymentsCategories', 'receiptsCategories', 'financialCategories'],
+  categoriaItem: ['financialCategoryName', 'financialCategoryId'],
+};
+
+// ════════════════════════════════════════════════════════════════════════════
+// MENU E GATILHOS
+// ════════════════════════════════════════════════════════════════════════════
+function onOpen() {
+  SpreadsheetApp.getUi().createMenu('Raio-X')
+    .addItem('1. Diagnóstico da API', 'diagnostico')
+    .addItem('2. Atualizar CUB', 'atualizarCUB')
+    .addItem('3. Sincronizar Sienge agora', 'sincronizarTudo')
+    .addItem('4. Atualizar só o cadastro de unidades', 'sincronizarUnidades')
+    .addSeparator()
+    .addItem('Piloto: cadastrar Residencial Miguel Zabaleta', 'cadastrarPilotoMiguelZabaleta')
+    .addSeparator()
+    .addItem('Instalar atualização diária (5h)', 'instalarGatilhos')
+    .addToUi();
+}
+
+function instalarGatilhos() {
+  ScriptApp.getProjectTriggers()
+    .filter(t => ['sincronizarTudo', 'continuarSincronizacao'].includes(t.getHandlerFunction()))
+    .forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('sincronizarTudo').timeBased().atHour(5).everyDays(1)
+    .inTimezone('America/Sao_Paulo').create();
+  log_('Gatilho diário instalado (5h).');
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// SIENGE: CHAMADAS
+// ════════════════════════════════════════════════════════════════════════════
+function prop_(k, padrao) {
+  const v = PropertiesService.getScriptProperties().getProperty(k);
+  return (v === null || v === '') ? padrao : v;
+}
+
+function siengeGet_(caminho, params, bulk) {
+  const sub = prop_('SIENGE_SUBDOMAIN', 'zabaleta');
+  const user = prop_('SIENGE_USER'), pass = prop_('SIENGE_PASS');
+  if (!user || !pass) throw new Error('Configure SIENGE_USER e SIENGE_PASS nas Propriedades do script.');
+  const base = `https://api.sienge.com.br/${sub}/public/api/${bulk ? 'bulk-data/' : ''}v1`;
+  const qs = Object.keys(params || {})
+    .filter(k => params[k] !== null && params[k] !== undefined && params[k] !== '')
+    .map(k => encodeURIComponent(k) + '=' + encodeURIComponent(params[k])).join('&');
+  const url = base + caminho + (qs ? '?' + qs : '');
+  const opts = {
+    method: 'get', muteHttpExceptions: true,
+    headers: { Authorization: 'Basic ' + Utilities.base64Encode(user + ':' + pass), Accept: 'application/json' },
+  };
+  for (let tentativa = 1; tentativa <= 4; tentativa++) {
+    const r = UrlFetchApp.fetch(url, opts);
+    const code = r.getResponseCode();
+    if (code === 429 && tentativa < 4) { Utilities.sleep(20000 * tentativa); continue; }
+    const txt = r.getContentText();
+    if (code >= 400) {
+      const msg = { 401: 'credencial inválida', 403: 'usuário de API sem permissão neste recurso', 404: 'recurso ou subdomínio não encontrado', 429: 'limite de requisições atingido' }[code] || 'erro';
+      throw new Error(`Sienge ${code} (${msg}) em ${caminho}: ${txt.slice(0, 300)}`);
+    }
+    return txt ? JSON.parse(txt) : null;
+  }
+}
+
+function lista_(resp) {
+  if (Array.isArray(resp)) return resp;
+  for (const k of CAMPOS.lista) if (resp && Array.isArray(resp[k])) return resp[k];
+  return [];
+}
+
+function pick_(obj, nomes) {
+  if (!obj) return undefined;
+  for (const n of nomes) if (obj[n] !== undefined && obj[n] !== null && obj[n] !== '') return obj[n];
+  return undefined;
+}
+
+function num_(v) {
+  if (v === undefined || v === null || v === '') return 0;
+  if (typeof v === 'number') return v;
+  const s = String(v).trim();
+  const n = s.includes(',') ? Number(s.replace(/\./g, '').replace(',', '.')) : Number(s);
+  return isNaN(n) ? 0 : n;
+}
+
+function iso_(v) {
+  if (!v) return '';
+  if (v instanceof Date) return Utilities.formatDate(v, 'America/Sao_Paulo', 'yyyy-MM-dd');
+  const s = String(v);
+  const m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+  const b = s.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+  if (b) return `${b[3]}-${b[2]}-${b[1]}`;
+  return s;
+}
+
+function primeiroDe_(obj, listas, itens) {
+  const arr = pick_(obj, listas);
+  if (Array.isArray(arr) && arr.length) return pick_(arr[0], itens);
+  return undefined;
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// NORMALIZAÇÃO: parcela do Sienge -> linhas de fin_parcelas
+// ════════════════════════════════════════════════════════════════════════════
+function normalizar_(reg, tipo) {
+  const comum = {
+    empresa: pick_(reg, CAMPOS.empresa) ?? '',
+    obra: primeiroDe_(reg, CAMPOS.obraLista, CAMPOS.obraItem) ?? pick_(reg, CAMPOS.obraTopo) ?? '',
+    contraparte: pick_(reg, tipo === 'P' ? CAMPOS.contraparteP : CAMPOS.contraparteR) ?? '',
+    documento: pick_(reg, CAMPOS.documento) ?? '',
+    titulo: pick_(reg, CAMPOS.titulo) ?? '',
+    parcela: pick_(reg, CAMPOS.parcela) ?? '',
+    categoria: primeiroDe_(reg, CAMPOS.categoriaLista, CAMPOS.categoriaItem) ?? '',
+  };
+  const venc = iso_(pick_(reg, CAMPOS.vencimento));
+  const linhas = [];
+  const baixas = pick_(reg, CAMPOS.baixas);
+  if (Array.isArray(baixas)) {
+    baixas.forEach(b => {
+      linhas.push(linha_(tipo, 'B', iso_(pick_(b, CAMPOS.dataBaixa)), venc, num_(pick_(b, CAMPOS.valorBaixa)),
+        num_(pick_(b, CAMPOS.juros)), num_(pick_(b, CAMPOS.multa)), num_(pick_(b, CAMPOS.desconto)), comum));
+    });
+  }
+  const saldo = num_(pick_(reg, CAMPOS.saldo));
+  if (saldo > 0.005) linhas.push(linha_(tipo, 'A', venc, venc, saldo, 0, 0, 0, comum));
+  return linhas;
+}
+
+function linha_(tipo, status, data, venc, valor, juros, multa, desconto, c) {
+  const r2 = x => Math.round(x * 100) / 100;
+  return [tipo, status, data, venc, r2(valor), r2(juros), r2(multa), r2(desconto),
+    String(c.empresa), String(c.obra), String(c.contraparte), String(c.documento),
+    String(c.titulo), String(c.parcela), String(c.categoria)];
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// SINCRONIZAÇÃO (retomável: se passar de 4,5 min, agenda a continuação)
+// ════════════════════════════════════════════════════════════════════════════
+function sincronizarTudo() {
+  try { atualizarCUB(); } catch (e) { log_('CUB: ' + e.message); }
+  try { sincronizarUnidades(); } catch (e) { log_('Unidades: ' + e.message); }
+  const inicio = new Date(prop_('HIST_INICIO', '2024-01-01') + 'T12:00:00');
+  const fim = new Date(); fim.setMonth(fim.getMonth() + Number(prop_('MESES_FUTURO', 36)));
+  const chunks = [];
+  for (const ep of ['outcome', 'income']) {
+    let d = new Date(inicio.getFullYear(), inicio.getMonth(), 1);
+    while (d <= fim) {
+      const ate = new Date(d.getFullYear(), d.getMonth() + CHUNK_MESES, 0);
+      chunks.push([ep, iso_(d), iso_(ate)]);
+      d = new Date(d.getFullYear(), d.getMonth() + CHUNK_MESES, 1);
+    }
+  }
+  const p = PropertiesService.getScriptProperties();
+  p.setProperty('JOB_CHUNKS', JSON.stringify(chunks));
+  p.setProperty('JOB_IDX', '0');
+  const stg = aba_(ABA.staging);
+  stg.clear();
+  stg.getRange(1, 1, 1, COLS.length).setValues([COLS]);
+  log_(`Sincronização iniciada: ${chunks.length} consultas.`);
+  continuarSincronizacao();
+}
+
+function continuarSincronizacao() {
+  const t0 = Date.now();
+  const p = PropertiesService.getScriptProperties();
+  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'continuarSincronizacao')
+    .forEach(t => ScriptApp.deleteTrigger(t));
+  const chunks = JSON.parse(p.getProperty('JOB_CHUNKS') || '[]');
+  let idx = Number(p.getProperty('JOB_IDX') || 0);
+  const stg = aba_(ABA.staging);
+  const hoje = iso_(new Date());
+
+  while (idx < chunks.length) {
+    if (Date.now() - t0 > TEMPO_MAX_MS) {
+      p.setProperty('JOB_IDX', String(idx));
+      ScriptApp.newTrigger('continuarSincronizacao').timeBased().after(60 * 1000).create();
+      log_(`Pausa em ${idx}/${chunks.length}. Continua em 1 min.`);
+      return;
+    }
+    const [ep, de, ate] = chunks[idx];
+    const params = { startDate: de, endDate: ate, selectionType: 'D' }; // D = vencimento da parcela
+    if (ep === 'outcome') {
+      params.correctionIndexerId = prop_('CORRECTION_INDEXER_ID', '0');
+      params.correctionDate = hoje;
+    }
+    try {
+      const regs = lista_(siengeGet_('/' + ep, params, true));
+      const tipo = ep === 'outcome' ? 'P' : 'R';
+      const linhas = [];
+      regs.forEach(r => normalizar_(r, tipo).forEach(l => linhas.push(l)));
+      if (linhas.length) stg.getRange(stg.getLastRow() + 1, 1, linhas.length, COLS.length).setValues(linhas);
+    } catch (e) {
+      log_(`ERRO ${ep} ${de}..${ate}: ${e.message}`);
+      p.setProperty('JOB_IDX', String(idx));
+      throw e; // para tudo: melhor não publicar base incompleta
+    }
+    idx++;
+    p.setProperty('JOB_IDX', String(idx));
+    if (idx < chunks.length) Utilities.sleep(BULK_INTERVALO_MS);
+  }
+
+  // Terminou: troca a base publicada pela nova
+  const dados = stg.getDataRange().getValues();
+  const dest = aba_(ABA.parcelas);
+  dest.clear();
+  dest.getRange(1, 1, dados.length, COLS.length).setNumberFormat('@').setValues(dados);
+  setMeta_('atualizado_em', new Date().toISOString());
+  setMeta_('linhas', String(dados.length - 1));
+  log_(`Sincronização concluída: ${dados.length - 1} linhas.`);
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// CUB PRÓPRIO × INCC-M
+// CUB(m) = CUB(m-1) × (1 + INCC-M(m)).  Para trás da base: CUB(m-1) = CUB(m) / (1 + INCC-M(m)).
+// Meses sem INCC publicado repetem o último CUB (status "estimado").
+// ════════════════════════════════════════════════════════════════════════════
+function atualizarCUB() {
+  const url = `https://api.bcb.gov.br/dados/serie/bcdata.sgs.${INCC_M_SGS}/dados?formato=json&dataInicial=01/01/2015`;
+  const r = UrlFetchApp.fetch(url, { muteHttpExceptions: true });
+  if (r.getResponseCode() !== 200) throw new Error('BCB/SGS respondeu ' + r.getResponseCode());
+  const serie = JSON.parse(r.getContentText()); // [{data:'01/11/2026', valor:'0.30'}, ...]
+  const tabela = calcularCUB_(serie, CUB_BASE, 24);
+  const sh = aba_(ABA.cub);
+  sh.clear();
+  sh.getRange(1, 1, tabela.length + 1, 4).setNumberFormat('@')
+    .setValues([['mes', 'incc_m_pct', 'cub', 'status']].concat(tabela));
+  setMeta_('cub_atualizado_em', new Date().toISOString());
+  log_(`CUB atualizado: ${tabela.length} meses.`);
+}
+
+/** Função pura (testável): série SGS -> [[mes, incc, cub, status], ...] */
+function calcularCUB_(serie, base, mesesFuturos) {
+  const incc = {};
+  serie.forEach(p => {
+    const [d, m, a] = p.data.split('/');
+    incc[`${a}-${m}`] = Number(String(p.valor).replace(',', '.'));
+  });
+  const meses = Object.keys(incc).sort();
+  const add = (ym, n) => { const [a, m] = ym.split('-').map(Number); const d = new Date(Date.UTC(a, m - 1 + n, 1)); return d.toISOString().slice(0, 7); };
+  const primeiro = meses[0] < base.mes ? meses[0] : base.mes;
+  const ultimoPub = meses[meses.length - 1];
+  const hoje = new Date().toISOString().slice(0, 7);
+  let ultimo = add(ultimoPub > hoje ? ultimoPub : hoje, mesesFuturos);
+  const cub = {}, status = {};
+  cub[base.mes] = base.valor; status[base.mes] = 'base';
+  for (let m = base.mes; m > primeiro; m = add(m, -1)) {         // para trás
+    const i = incc[m] !== undefined ? incc[m] : 0;
+    cub[add(m, -1)] = cub[m] / (1 + i / 100);
+    status[add(m, -1)] = 'publicado';
+  }
+  for (let m = add(base.mes, 1); m <= ultimo; m = add(m, 1)) {    // para frente
+    const pub = incc[m] !== undefined;
+    cub[m] = cub[add(m, -1)] * (1 + (pub ? incc[m] : 0) / 100);
+    status[m] = pub ? 'publicado' : 'estimado';
+  }
+  return Object.keys(cub).sort().map(m => [m, incc[m] !== undefined ? incc[m] : '', Math.round(cub[m] * 100) / 100, status[m]]);
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// DIAGNÓSTICO: testa a credencial e mostra os campos reais da base de vocês
+// ════════════════════════════════════════════════════════════════════════════
+function diagnostico() {
+  const hoje = new Date(), ha30 = new Date(); ha30.setDate(ha30.getDate() - 30);
+  const testes = [
+    ['REST /companies', '/companies', { limit: 5 }, false],
+    ['REST /enterprises', '/enterprises', { limit: 5 }, false],
+    ['REST /cost-centers', '/cost-centers', { limit: 5 }, false],
+    ['REST /indexers', '/indexers', { limit: 50 }, false],
+    ['REST /units', '/units', { limit: 5 }, false],
+    ['REST /sales-contracts', '/sales-contracts', { limit: 5 }, false],
+    ['REST /customers', '/customers', { limit: 5 }, false],
+    ['BULK /outcome', '/outcome', { startDate: iso_(ha30), endDate: iso_(hoje), selectionType: 'D', correctionIndexerId: prop_('CORRECTION_INDEXER_ID', '0'), correctionDate: iso_(hoje) }, true],
+    ['BULK /income', '/income', { startDate: iso_(ha30), endDate: iso_(hoje), selectionType: 'D' }, true],
+    ['BULK /bank-movement', '/bank-movement', { startDate: iso_(ha30), endDate: iso_(hoje) }, true],
+  ];
+  const out = [['teste', 'resultado', 'qtd registros', 'campos do 1º registro', 'exemplo (1º registro)']];
+  testes.forEach(([nome, cam, par, bulk], i) => {
+    try {
+      const resp = siengeGet_(cam, par, bulk);
+      const regs = lista_(resp);
+      const r0 = regs[0] || resp;
+      out.push([nome, 'OK', regs.length, Object.keys(r0 || {}).join(', '), JSON.stringify(r0).slice(0, 45000)]);
+    } catch (e) {
+      out.push([nome, 'ERRO', '', '', e.message]);
+    }
+    if (bulk && i < testes.length - 1) Utilities.sleep(BULK_INTERVALO_MS);
+  });
+  const sh = aba_(ABA.diag);
+  sh.clear();
+  sh.getRange(1, 1, out.length, 5).setValues(out);
+  sh.setColumnWidth(4, 400); sh.setColumnWidth(5, 600);
+  log_('Diagnóstico concluído.');
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// WEB APP: entrega os dados ao Resultados (só com a chave certa)
+// Implantar > Nova implantação > App da Web > Executar como: eu > Acesso: qualquer pessoa
+// ════════════════════════════════════════════════════════════════════════════
+function doGet(e) {
+  const chave = prop_('ACCESS_KEY');
+  if (!chave || !e || !e.parameter || e.parameter.key !== chave) {
+    return json_({ ok: false, erro: 'chave inválida' });
+  }
+  const ler = nome => {
+    const sh = SpreadsheetApp.getActive().getSheetByName(nome);
+    if (!sh || sh.getLastRow() < 2) return [];
+    return sh.getRange(2, 1, sh.getLastRow() - 1, sh.getLastColumn()).getValues()
+      .map(r => r.map(v => v instanceof Date ? iso_(v) : v));
+  };
+  const numCols = new Set([4, 5, 6, 7]); // valor, juros, multa, desconto
+  const parcelas = ler(ABA.parcelas).map(r => r.map((v, i) => numCols.has(i) ? num_(v) : String(v)));
+  const cub = ler(ABA.cub).map(r => [String(r[0]), r[1] === '' ? null : num_(r[1]), num_(r[2]), String(r[3])]);
+  const tab = nome => {
+    const sh = SpreadsheetApp.getActive().getSheetByName(nome);
+    if (!sh || sh.getLastRow() < 1) return { cols: [], rows: [] };
+    const d = sh.getDataRange().getValues().map(r => r.map(v => v instanceof Date ? iso_(v) : v));
+    return { cols: d[0].map(String), rows: d.slice(1) };
+  };
+  return json_({ ok: true, atualizadoEm: getMeta_('atualizado_em'), cols: COLS, parcelas, cub,
+    unidades: tab(ABA.unidades), histUnidades: tab(ABA.histUnid),
+    empreendimentos: tab(ABA.emps), parcManuais: tab(ABA.parcM) });
+}
+
+function json_(o) {
+  return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// CADASTRO PERMANENTE DE UNIDADES
+// A chave é o ID da unidade no Sienge. Colunas "sienge_*" e as do contrato são
+// sobrescritas a cada sincronização; as colunas MANUAIS nunca são tocadas.
+// Unidade que some do Sienge continua no cadastro com situação "removida do Sienge".
+// Unidades que não existem no Sienge (empreendimentos antigos): adicione uma linha
+// na aba cad_unidades com uid começando por "M-" (ex.: M-0001). Elas nunca são alteradas.
+// Mudanças de situação, cliente, contrato e valor ficam registradas em hist_unidades.
+// ════════════════════════════════════════════════════════════════════════════
+const UNID_COLS = ['uid', 'empreendimento_id', 'empreendimento', 'unidade', 'tipo', 'andar', 'area_privativa',
+  'situacao', 'contrato_id', 'contrato_numero', 'contrato_data', 'contrato_valor', 'contrato_situacao',
+  'cliente', 'cliente_id', 'titulo_receber', 'atualizado_em'];
+const UNID_MANUAIS = ['codigo_zabaleta', 'valor_lancamento', 'financeiro_manual', 'vmd', 'vmd_valor',
+  'escritura', 'data_escritura', 'matricula', 'cartorio',
+  'area_privativa_coberta', 'area_total', 'fracao_ideal', 'vinculada_a', 'valor_vinculo', 'observacoes', 'tags']; // manuais
+// vinculada_a: no box, o uid do apto/sala ao qual ele pertence; valor_vinculo: + ou − R$ dessa operação
+// Em unidades manuais (uid "M-...") estes campos, que no Sienge vêm da sincronização, também são editáveis:
+const UNID_EDITAVEIS_MANUAL = ['empreendimento', 'unidade', 'tipo', 'andar', 'area_privativa', 'situacao',
+  'cliente', 'contrato_valor', 'contrato_data'];
+const HIST_COLS = ['data', 'uid', 'empreendimento', 'unidade', 'campo', 'de', 'para', 'quem'];
+const EMP_COLS = ['empreendimento', 'sigla', 'data_lancamento', 'data_habite_se', 'observacoes'];
+const PARC_COLS = ['id', 'uid', 'vencimento', 'valor', 'recebido_em', 'valor_recebido', 'obs', 'criado_em'];
+const ESCRITURA_OPCOES = ['não', 'em andamento', 'escriturada'];
+const UNID_RASTREAR = ['situacao', 'cliente', 'contrato_id', 'contrato_valor', 'contrato_situacao'];
+
+const CAMPOS_UNID = {
+  id: ['id', 'unitId'],
+  empId: ['enterpriseId', 'buildingId'],
+  nome: ['name', 'unitName', 'identification'],
+  tipo: ['propertyType', 'unitType', 'type'],
+  andar: ['floor', 'floorNumber'],
+  area: ['privateArea', 'privateAreaSize', 'area'],
+  situacao: ['commercialStock', 'situation', 'status', 'commercialSituation'],
+  empNome: ['name', 'enterpriseName'],
+  // contrato de venda
+  cId: ['id', 'salesContractId'],
+  cNumero: ['number', 'contractNumber'],
+  cData: ['contractDate', 'issueDate', 'date'],
+  cValor: ['value', 'totalSellingValue', 'contractValue', 'totalValue'],
+  cSituacao: ['situation', 'status'],
+  cTitulo: ['receivableBillId', 'billId'],
+  cUnidades: ['salesContractUnits', 'units'],
+  cClientes: ['salesContractCustomers', 'customers'],
+  pessoaId: ['id', 'customerId'],
+  pessoaNome: ['name', 'customerName'],
+  principal: ['main', 'isMain'],
+};
+const SITUACAO_UNID = { D: 'disponível', V: 'vendida', R: 'reservada', C: 'permuta', E: 'em análise', G: 'gravada', L: 'locada', T: 'transferida' };
+
+/** Registra no histórico quando alguém edita uma coluna manual da cad_unidades (ex.: escritura). */
+function onEdit(e) {
+  try {
+    const sh = e.range.getSheet();
+    if (sh.getName() !== ABA.unidades || e.range.getRow() < 2) return;
+    const cab = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(String);
+    const agora = new Date().toISOString(), hist = [];
+    for (let r = 0; r < e.range.getNumRows(); r++) for (let c = 0; c < e.range.getNumColumns(); c++) {
+      const col = cab[e.range.getColumn() - 1 + c];
+      if (!col) continue;
+      const linha = sh.getRange(e.range.getRow() + r, 1, 1, 4).getValues()[0];
+      const um = e.range.getNumRows() === 1 && e.range.getNumColumns() === 1;
+      if (UNID_COLS.includes(col) && !(/^M-/i.test(String(linha[0])) && UNID_EDITAVEIS_MANUAL.includes(col))) continue;
+      hist.push([agora, String(linha[0]), linha[2], linha[3], col, um ? (e.oldValue ?? '') : '', String(e.range.getCell(r + 1, c + 1).getValue()), 'planilha' + (e.user && e.user.getEmail ? ' · ' + e.user.getEmail() : '')]);
+    }
+    if (hist.length) histAppend_(hist);
+  } catch (err) { console.log('onEdit: ' + err.message); }
+}
+
+function paginar_(caminho, params) {
+  const todos = [];
+  for (let offset = 0; offset < 100000; offset += 200) {
+    const resp = siengeGet_(caminho, Object.assign({}, params || {}, { limit: 200, offset }), false);
+    const regs = lista_(resp);
+    regs.forEach(r => todos.push(r));
+    const total = resp && resp.resultSetMetadata && resp.resultSetMetadata.count;
+    if (regs.length < 200 || (total && todos.length >= total)) break;
+    Utilities.sleep(350);
+  }
+  return todos;
+}
+
+function sincronizarUnidades() {
+  const C = CAMPOS_UNID, agora = new Date().toISOString();
+  const emps = {};
+  paginar_('/enterprises').forEach(e => { emps[pick_(e, C.id)] = pick_(e, C.empNome); });
+  const units = paginar_('/units');
+
+  // contrato vigente por unidade (ignora cancelados/distratados; o mais recente ganha)
+  const contratoDe = {};
+  try {
+    paginar_('/sales-contracts').forEach(c => {
+      const sit = String(pick_(c, C.cSituacao) ?? '');
+      if (/cancel|distrat|rescind/i.test(sit)) return;
+      const clientes = pick_(c, C.cClientes) || [];
+      const princ = clientes.find(x => pick_(x, C.principal)) || clientes[0] || {};
+      const info = {
+        contrato_id: pick_(c, C.cId) ?? '', contrato_numero: pick_(c, C.cNumero) ?? '',
+        contrato_data: iso_(pick_(c, C.cData)), contrato_valor: num_(pick_(c, C.cValor)),
+        contrato_situacao: sit, titulo_receber: pick_(c, C.cTitulo) ?? '',
+        cliente: pick_(princ, C.pessoaNome) ?? '', cliente_id: pick_(princ, C.pessoaId) ?? '',
+      };
+      (pick_(c, C.cUnidades) || []).forEach(u => {
+        const uid = String(pick_(u, C.id));
+        const atual = contratoDe[uid];
+        if (!atual || String(info.contrato_data) >= String(atual.contrato_data)) contratoDe[uid] = info;
+      });
+    });
+  } catch (e) { log_('Contratos de venda não lidos: ' + e.message); }
+
+  // estado anterior (preserva manuais e permite comparar)
+  const sh = aba_(ABA.unidades);
+  const antes = {};
+  let manuais = UNID_MANUAIS.slice();
+  if (sh.getLastRow() > 1) {
+    const d = sh.getDataRange().getValues(), h = d[0].map(String).filter(k => k);
+    h.forEach(k => { if (!UNID_COLS.includes(k) && !manuais.includes(k)) manuais.push(k); }); // colunas que você criou
+    d.slice(1).forEach(r => { const o = {}; h.forEach((k, i) => o[k] = r[i] instanceof Date ? iso_(r[i]) : r[i]); antes[String(o.uid)] = o; });
+  }
+
+  const hist = [], novos = {};
+  units.forEach(u => {
+    const uid = String(pick_(u, C.id));
+    const empId = pick_(u, C.empId) ?? '';
+    const sitCod = String(pick_(u, C.situacao) ?? '');
+    const o = Object.assign({
+      uid, empreendimento_id: empId, empreendimento: emps[empId] || '', unidade: pick_(u, C.nome) ?? '',
+      tipo: pick_(u, C.tipo) ?? '', andar: pick_(u, C.andar) ?? '', area_privativa: num_(pick_(u, C.area)) || '',
+      situacao: SITUACAO_UNID[sitCod] || sitCod,
+      contrato_id: '', contrato_numero: '', contrato_data: '', contrato_valor: '', contrato_situacao: '',
+      cliente: '', cliente_id: '', titulo_receber: '',
+    }, contratoDe[uid] || {}, { atualizado_em: agora });
+    const ant = antes[uid];
+    manuais.forEach(k => o[k] = ant ? (ant[k] ?? '') : '');
+    if (!ant) hist.push([agora, uid, o.empreendimento, o.unidade, 'cadastro', '', 'incluída', 'sienge']);
+    else UNID_RASTREAR.forEach(k => {
+      if (String(ant[k] ?? '') !== String(o[k] ?? '')) hist.push([agora, uid, o.empreendimento, o.unidade, k, String(ant[k] ?? ''), String(o[k] ?? ''), 'sienge']);
+    });
+    novos[uid] = o;
+  });
+  Object.keys(antes).forEach(uid => {               // nunca apaga
+    if (novos[uid]) return;
+    const o = antes[uid];
+    if (/^M-/i.test(uid)) { novos[uid] = o; return; }   // unidade cadastrada à mão (fora do Sienge): fica como está
+    if (o.situacao !== 'removida do Sienge') hist.push([agora, uid, o.empreendimento, o.unidade, 'situacao', String(o.situacao), 'removida do Sienge', 'sienge']);
+    novos[uid] = Object.assign({}, o, { situacao: 'removida do Sienge' });
+  });
+
+  const cols = UNID_COLS.concat(manuais);
+  const linhas = Object.values(novos)
+    .sort((a, b) => String(a.empreendimento).localeCompare(String(b.empreendimento)) || String(a.unidade).localeCompare(String(b.unidade), 'pt-BR', { numeric: true }))
+    .map(o => cols.map(k => o[k] ?? ''));
+  sh.clear();
+  sh.getRange(1, 1, linhas.length + 1, cols.length).setValues([cols].concat(linhas));
+  sh.setFrozenRows(1);
+  sh.getRange(1, UNID_COLS.length + 1, 1, manuais.length).setBackground('#fff2cc'); // manuais em amarelo
+  const ce = cols.indexOf('escritura') + 1;
+  if (ce > 0 && linhas.length) sh.getRange(2, ce, linhas.length, 1).setDataValidation(
+    SpreadsheetApp.newDataValidation().requireValueInList(ESCRITURA_OPCOES, true).setAllowInvalid(false).build());
+
+  if (hist.length) histAppend_(hist);
+  log_(`Unidades: ${linhas.length} no cadastro, ${hist.length} mudança(s) registrada(s).`);
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// EDIÇÃO PELO RESULTADOS (POST com a chave de edição)
+// body: { editKey, quem, acao: 'unidades' | 'parcelas' | 'empreendimento', ... }
+// ════════════════════════════════════════════════════════════════════════════
+function doPost(e) {
+  let req;
+  try { req = JSON.parse(e.postData.contents); } catch (x) { return json_({ ok: false, erro: 'pedido inválido' }); }
+  const ek = prop_('EDIT_KEY');
+  if (!ek || req.editKey !== ek) return json_({ ok: false, erro: 'chave de edição inválida' });
+  const quem = String(req.quem || '').trim().slice(0, 60) || 'sem nome';
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    if (req.acao === 'unidades') return json_(editarUnidades_(req.itens || [], quem));
+    if (req.acao === 'parcelas') return json_(editarParcelas_(req.ops || [], quem));
+    if (req.acao === 'empreendimento') return json_(editarEmpreendimento_(req.empreendimento, req.campos || {}, quem));
+    return json_({ ok: false, erro: 'ação desconhecida' });
+  } catch (err) {
+    return json_({ ok: false, erro: err.message });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** Lê uma aba como tabela, garantindo que as colunas pedidas existam (adiciona no fim). */
+function tabela_(nome, colsMin) {
+  const sh = aba_(nome);
+  if (sh.getMaxColumns() < colsMin.length + 5) sh.insertColumnsAfter(sh.getMaxColumns(), colsMin.length + 5 - sh.getMaxColumns());
+  let cab = sh.getLastRow() ? sh.getRange(1, 1, 1, Math.max(1, sh.getLastColumn())).getValues()[0].map(String).filter(k => k) : [];
+  colsMin.forEach(c => { if (!cab.includes(c)) cab.push(c); });
+  const dados = sh.getLastRow() > 1
+    ? sh.getRange(2, 1, sh.getLastRow() - 1, cab.length).getValues().map(r => r.map(v => v instanceof Date ? iso_(v) : v))
+    : [];
+  return { sh, cab, dados, ix: Object.fromEntries(cab.map((c, i) => [c, i])) };
+}
+function gravar_(t) {
+  if (t.sh.getMaxColumns() < t.cab.length) t.sh.insertColumnsAfter(t.sh.getMaxColumns(), t.cab.length - t.sh.getMaxColumns());
+  t.sh.clearContents();
+  t.sh.getRange(1, 1, 1, t.cab.length).setValues([t.cab]);
+  if (t.dados.length) t.sh.getRange(2, 1, t.dados.length, t.cab.length).setValues(t.dados.map(r => t.cab.map((_, i) => r[i] ?? '')));
+  t.sh.setFrozenRows(1);
+}
+function histAppend_(linhas) {
+  const t = tabela_(ABA.histUnid, HIST_COLS);
+  if (t.sh.getLastRow() === 0 || t.sh.getRange(1, 1, 1, t.cab.length).getValues()[0].map(String).join('|') !== t.cab.join('|'))
+    t.sh.getRange(1, 1, 1, t.cab.length).setValues([t.cab]);
+  const rows = linhas.map(l => HIST_COLS.map((c, i) => l[i] ?? ''));
+  const ordenadas = rows.map(r => t.cab.map(c => r[HIST_COLS.indexOf(c)] ?? ''));
+  t.sh.getRange(t.sh.getLastRow() + 1, 1, ordenadas.length, t.cab.length).setValues(ordenadas);
+}
+const NUMERICOS_ = ['valor_lancamento', 'vmd_valor', 'valor_vinculo', 'contrato_valor', 'area_privativa', 'area_privativa_coberta', 'area_total', 'fracao_ideal', 'valor', 'valor_recebido'];
+function valorCampo_(k, v) {
+  if (v === null || v === undefined) return '';
+  if (NUMERICOS_.includes(k)) return v === '' ? '' : num_(v);
+  return String(v).trim();
+}
+
+/** itens: [{ uid, campos: {campo: valor}, novo?: true }] */
+function editarUnidades_(itens, quem) {
+  const t = tabela_(ABA.unidades, UNID_COLS.concat(UNID_MANUAIS));
+  const linhaDe = {};
+  t.dados.forEach((r, i) => { linhaDe[String(r[t.ix.uid])] = i; });
+  const agora = new Date().toISOString(), hist = [], ignorados = [];
+  let alterados = 0;
+  itens.forEach(it => {
+    const uid = String(it.uid || '').trim();
+    if (!uid) return;
+    const manual = /^M-/i.test(uid);
+    let i = linhaDe[uid], criado = false;
+    if (i === undefined) {
+      if (!it.novo || !manual) { ignorados.push(uid + ': não existe'); return; }
+      const nova = t.cab.map(() => ''); nova[t.ix.uid] = uid;
+      t.dados.push(nova); i = t.dados.length - 1; linhaDe[uid] = i; criado = true;
+      hist.push([agora, uid, (it.campos || {}).empreendimento || '', (it.campos || {}).unidade || '', 'cadastro', '', 'incluída', quem]);
+    }
+    const r = t.dados[i];
+    Object.keys(it.campos || {}).forEach(k => {
+      if (k === 'uid') return;
+      const permitido = UNID_MANUAIS.includes(k) || (!UNID_COLS.includes(k) && t.ix[k] !== undefined) || (manual && UNID_EDITAVEIS_MANUAL.includes(k));
+      if (!permitido) { ignorados.push(`${uid}.${k}: ${UNID_COLS.includes(k) ? 'vem do Sienge' : 'campo não editável'}`); return; }
+      if (t.ix[k] === undefined) { t.ix[k] = t.cab.length; t.cab.push(k); t.dados.forEach(x => x.push('')); }
+      const novo = valorCampo_(k, it.campos[k]), antigo = r[t.ix[k]];
+      if (String(antigo ?? '') === String(novo ?? '')) return;
+      r[t.ix[k]] = novo; alterados++;
+      if (!criado) hist.push([agora, uid, r[t.ix.empreendimento], r[t.ix.unidade], k, String(antigo ?? ''), String(novo ?? ''), quem]);
+    });
+  });
+  if (alterados || hist.length) { gravar_(t); if (hist.length) histAppend_(hist); }
+  return { ok: true, alterados, ignorados, agora };
+}
+
+/** ops: [{op:'add', uid, vencimento, valor, obs} | {op:'upd', id, campos} | {op:'del', id}] */
+function editarParcelas_(ops, quem) {
+  const t = tabela_(ABA.parcM, PARC_COLS);
+  const u = tabela_(ABA.unidades, UNID_COLS);
+  const unid = {}; u.dados.forEach(r => { unid[String(r[u.ix.uid])] = r; });
+  const agora = new Date().toISOString(), hist = [], ids = [];
+  const desc = r => `venc ${r[t.ix.vencimento]} · R$ ${num_(r[t.ix.valor]).toFixed(2)}` + (r[t.ix.recebido_em] ? ` · recebida ${r[t.ix.recebido_em]}` : '');
+  const h = (uid, de, para) => { const x = unid[uid] || []; hist.push([agora, uid, x[u.ix.empreendimento] || '', x[u.ix.unidade] || '', 'parcela', de, para, quem]); };
+  ops.forEach(o => {
+    if (o.op === 'add') {
+      const uid = String(o.uid || '');
+      if (!/^M-/i.test(uid) || !unid[uid]) throw new Error('Parcela manual só para unidade manual existente: ' + uid);
+      const id = 'P' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      const r = PARC_COLS.map(() => '');
+      r[t.ix.id] = id; r[t.ix.uid] = uid; r[t.ix.vencimento] = iso_(o.vencimento); r[t.ix.valor] = num_(o.valor);
+      r[t.ix.obs] = String(o.obs || ''); r[t.ix.criado_em] = agora;
+      t.dados.push(t.cab.map((c, i) => r[PARC_COLS.indexOf(c)] ?? '')); ids.push(id);
+      h(uid, '', 'incluída: ' + desc(t.dados[t.dados.length - 1]));
+    } else {
+      const i = t.dados.findIndex(r => String(r[t.ix.id]) === String(o.id));
+      if (i < 0) return;
+      const antes = desc(t.dados[i]), uid = String(t.dados[i][t.ix.uid]);
+      if (o.op === 'del') { t.dados.splice(i, 1); h(uid, antes, 'excluída'); return; }
+      Object.keys(o.campos || {}).forEach(k => {
+        if (!['vencimento', 'valor', 'recebido_em', 'valor_recebido', 'obs'].includes(k)) return;
+        t.dados[i][t.ix[k]] = ['vencimento', 'recebido_em'].includes(k) ? (o.campos[k] ? iso_(o.campos[k]) : '') : valorCampo_(k, o.campos[k]);
+      });
+      h(uid, antes, desc(t.dados[i]));
+    }
+  });
+  gravar_(t);
+  if (hist.length) histAppend_(hist);
+  return { ok: true, ids, agora };
+}
+
+function editarEmpreendimento_(nome, campos, quem) {
+  nome = String(nome || '').trim();
+  if (!nome) throw new Error('Empreendimento sem nome');
+  const t = tabela_(ABA.emps, EMP_COLS);
+  let r = t.dados.find(x => String(x[t.ix.empreendimento]) === nome);
+  if (!r) { r = t.cab.map(() => ''); r[t.ix.empreendimento] = nome; t.dados.push(r); }
+  const agora = new Date().toISOString(), hist = [];
+  Object.keys(campos).forEach(k => {
+    if (!EMP_COLS.includes(k) || k === 'empreendimento') return;
+    const novo = k.startsWith('data_') ? (campos[k] ? iso_(campos[k]) : '') : String(campos[k] ?? '');
+    if (String(r[t.ix[k]] ?? '') === novo) return;
+    hist.push([agora, '', nome, '(empreendimento)', k, String(r[t.ix[k]] ?? ''), novo, quem]);
+    r[t.ix[k]] = novo;
+  });
+  gravar_(t);
+  if (hist.length) histAppend_(hist);
+  return { ok: true, agora };
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// PILOTO: Residencial Miguel Zabaleta (Quadro II da NBR 12721, rev. 15/12/2022)
+// [uid, unidade, tipo, andar, área privativa total, área privativa coberta, área real total, fração ideal]
+// Rodar uma vez. Se rodar de novo, não duplica nem apaga nada.
+// ════════════════════════════════════════════════════════════════════════════
+const PILOTO_MZ = [["M-MZ-301","301","Apartamento",3,100.4,95.76,132.47,0.020882],["M-MZ-302","302","Apartamento",3,101.93,97.37,134.52,0.021216],["M-MZ-303","303","Apartamento",3,90.77,77.13,118.22,0.017873],["M-MZ-304","304","Apartamento",3,68.02,59.92,88.94,0.01362],["M-MZ-305","305","Apartamento",3,93.4,87.99,123.05,0.019308],["M-MZ-306","306","Apartamento",3,92.93,87.49,122.43,0.019206],["M-MZ-307","307","Apartamento",3,68.13,60.03,89.08,0.013643],["M-MZ-308","308","Apartamento",3,67.24,62.24,88.41,0.013783],["M-MZ-401","401","Apartamento",4,100.4,95.76,132.47,0.020882],["M-MZ-402","402","Apartamento",4,101.93,97.37,134.52,0.021216],["M-MZ-403","403","Apartamento",4,90.77,77.13,118.22,0.017873],["M-MZ-404","404","Apartamento",4,68.02,59.92,88.94,0.01362],["M-MZ-405","405","Apartamento",4,93.4,87.99,123.05,0.019308],["M-MZ-406","406","Apartamento",4,92.93,87.49,122.43,0.019206],["M-MZ-407","407","Apartamento",4,68.13,60.03,89.08,0.013643],["M-MZ-408","408","Apartamento",4,67.24,62.24,88.41,0.013783],["M-MZ-501","501","Apartamento",5,100.4,95.76,132.47,0.020882],["M-MZ-502","502","Apartamento",5,101.93,97.37,134.52,0.021216],["M-MZ-503","503","Apartamento",5,90.77,77.13,118.22,0.017873],["M-MZ-504","504","Apartamento",5,68.02,59.92,88.94,0.01362],["M-MZ-505","505","Apartamento",5,93.4,87.99,123.05,0.019308],["M-MZ-506","506","Apartamento",5,92.93,87.49,122.43,0.019206],["M-MZ-507","507","Apartamento",5,68.13,60.03,89.08,0.013643],["M-MZ-508","508","Apartamento",5,67.24,62.24,88.41,0.013783],["M-MZ-601","601","Apartamento",6,100.4,95.76,132.47,0.020882],["M-MZ-602","602","Apartamento",6,101.93,97.37,134.52,0.021216],["M-MZ-603","603","Apartamento",6,90.77,77.13,118.22,0.017873],["M-MZ-604","604","Apartamento",6,68.02,59.92,88.94,0.01362],["M-MZ-605","605","Apartamento",6,93.4,87.99,123.05,0.019308],["M-MZ-606","606","Apartamento",6,92.93,87.49,122.43,0.019206],["M-MZ-607","607","Apartamento",6,68.13,60.03,89.08,0.013643],["M-MZ-608","608","Apartamento",6,67.24,62.24,88.41,0.013783],["M-MZ-701","701","Apartamento",7,100.4,95.76,132.47,0.020882],["M-MZ-702","702","Apartamento",7,101.93,97.37,134.52,0.021216],["M-MZ-703","703","Apartamento",7,90.77,77.13,118.22,0.017873],["M-MZ-704","704","Apartamento",7,68.02,59.92,88.94,0.01362],["M-MZ-705","705","Apartamento",7,93.4,87.99,123.05,0.019308],["M-MZ-706","706","Apartamento",7,92.93,87.49,122.43,0.019206],["M-MZ-707","707","Apartamento",7,68.13,60.03,89.08,0.013643],["M-MZ-708","708","Apartamento",7,67.24,62.24,88.41,0.013783],["M-MZ-801","801","Apartamento",8,100.4,95.76,132.47,0.020882],["M-MZ-802","802","Apartamento",8,101.93,97.37,134.52,0.021216],["M-MZ-803","803","Apartamento",8,90.77,77.13,118.22,0.017873],["M-MZ-804","804","Apartamento",8,68.02,59.92,88.94,0.01362],["M-MZ-805","805","Apartamento",8,93.4,87.99,123.05,0.019308],["M-MZ-806","806","Apartamento",8,92.93,87.49,122.43,0.019206],["M-MZ-807","807","Apartamento",8,68.13,60.03,89.08,0.013643],["M-MZ-808","808","Apartamento",8,67.24,62.24,88.41,0.013783],["M-MZ-BOX-S01","Box S01","Box simples","",12,"",21.35,0.001954],["M-MZ-BOX-S02","Box S02","Box simples","",12,"",21.35,0.001954],["M-MZ-BOX-S03","Box S03","Box simples","",12.5,"",22.24,0.002035],["M-MZ-BOX-S04","Box S04","Box simples","",13.97,"",24.85,0.002274],["M-MZ-BOX-S05","Box S05","Box simples","",15.47,"",27.52,0.002518],["M-MZ-BOX-S06","Box S06","Box simples","",12.37,"",22.01,0.002014],["M-MZ-BOX-S07","Box S07","Box PCD","",12,"",21.35,0.001954],["M-MZ-BOX-D08","Box D08","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D09","Box D09","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D10","Box D10","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D11","Box D11","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D12","Box D12","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D13","Box D13","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D14","Box D14","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D15","Box D15","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D16","Box D16","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D17","Box D17","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D18","Box D18","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D19","Box D19","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D20","Box D20","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D21","Box D21","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D22","Box D22","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D23","Box D23","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D24","Box D24","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-S25","Box S25","Box simples","",12,"",21.35,0.001954],["M-MZ-BOX-S26","Box S26","Box simples","",12,"",21.35,0.001954],["M-MZ-BOX-S27","Box S27","Box simples","",12,"",21.35,0.001954],["M-MZ-BOX-S28","Box S28","Box PCD","",12,"",21.35,0.001953],["M-MZ-BOX-S29","Box S29","Box simples","",13.2,"",23.49,0.002149],["M-MZ-BOX-S30","Box S30","Box simples","",13.2,"",23.49,0.002149],["M-MZ-BOX-S31","Box S31","Box simples","",13.2,"",23.49,0.002149],["M-MZ-BOX-S32","Box S32","Box simples","",13.2,"",23.49,0.002149],["M-MZ-BOX-S33","Box S33","Box simples","",13.2,"",23.49,0.002149],["M-MZ-BOX-S34","Box S34","Box simples","",12,"",21.35,0.001954],["M-MZ-BOX-S35","Box S35","Box simples","",12,"",21.35,0.001954],["M-MZ-BOX-S36","Box S36","Box simples","",12,"",21.35,0.001954],["M-MZ-BOX-S37","Box S37","Box simples","",12,"",21.35,0.001954],["M-MZ-BOX-D38","Box D38","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D39","Box D39","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D40","Box D40","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D41","Box D41","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D42","Box D42","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D43","Box D43","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D44","Box D44","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D45","Box D45","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D46","Box D46","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D47","Box D47","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D48","Box D48","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-D49","Box D49","Box duplo","",24,"",42.7,0.003907],["M-MZ-BOX-S50","Box S50","Box simples","",12,"",21.35,0.001954],["M-MZ-BOX-S51","Box S51","Box simples","",12,"",21.35,0.001954],["M-MZ-BOX-S52","Box S52","Box simples","",12.17,"",21.66,0.001982],["M-MZ-BOX-S53","Box S53","Box simples","",15.58,"",27.74,0.002542]];
+
+function cadastrarPilotoMiguelZabaleta() {
+  const emp = 'Residencial Miguel Zabaleta';
+  const t = tabela_(ABA.unidades, UNID_COLS.concat(UNID_MANUAIS));
+  const existe = new Set(t.dados.map(r => String(r[t.ix.uid])));
+  const itens = PILOTO_MZ.filter(p => !existe.has(p[0])).map(([uid, un, tipo, andar, ap, apc, at, fr]) => ({
+    uid, novo: true, campos: { empreendimento: emp, unidade: un, tipo, andar, area_privativa: ap,
+      area_privativa_coberta: apc, area_total: at, fracao_ideal: fr, situacao: 'disponível' },
+  }));
+  if (itens.length) editarUnidades_(itens, 'piloto (NBR 12721)');
+  const te = tabela_(ABA.emps, EMP_COLS);
+  if (!te.dados.some(r => String(r[te.ix.empreendimento]) === emp)) editarEmpreendimento_(emp, { sigla: 'MZ' }, 'piloto (NBR 12721)');
+  log_(`Piloto Miguel Zabaleta: ${itens.length} unidade(s) incluída(s).`);
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// UTILITÁRIOS
+// ════════════════════════════════════════════════════════════════════════════
+function aba_(nome) {
+  const ss = SpreadsheetApp.getActive();
+  return ss.getSheetByName(nome) || ss.insertSheet(nome);
+}
+
+function setMeta_(k, v) {
+  const sh = aba_(ABA.meta);
+  const d = sh.getDataRange().getValues();
+  for (let i = 0; i < d.length; i++) if (d[i][0] === k) { sh.getRange(i + 1, 2).setValue(v); return; }
+  sh.appendRow([k, v]);
+}
+
+function getMeta_(k) {
+  const sh = SpreadsheetApp.getActive().getSheetByName(ABA.meta);
+  if (!sh) return '';
+  const d = sh.getDataRange().getValues();
+  for (const r of d) if (r[0] === k) return r[1] instanceof Date ? r[1].toISOString() : String(r[1]);
+  return '';
+}
+
+function log_(msg) {
+  console.log(msg);
+  const sh = aba_(ABA.log);
+  sh.insertRowBefore(1);
+  sh.getRange(1, 1, 1, 2).setValues([[new Date(), msg]]);
+  if (sh.getLastRow() > 500) sh.deleteRows(501, sh.getLastRow() - 500);
+}
