@@ -325,12 +325,27 @@ function atualizarCUB() {
     else log_('BCB/SGS respondeu ' + r.getResponseCode() + ' (CUB segue só com a tabela)');
   } catch (e) { log_('BCB/SGS indisponível: ' + e.message); }
   const out = calcularCUB_(tabela, serie, 24);
+  try { atualizarIndices_(serie); } catch (e) { log_('Índices: ' + e.message); }
   const sh = aba_(ABA.cub);
   sh.clear();
   sh.getRange(1, 1, out.length + 1, 4).setNumberFormat('@')
     .setValues([['mes', 'incc_m_pct', 'cub', 'status']].concat(out));
   setMeta_('cub_atualizado_em', new Date().toISOString());
   log_(`CUB atualizado: ${out.length} meses.`);
+}
+
+/** INCC-M e IGP-M mês a mês (BCB/SGS 7456 e 189) na aba indices_mensais: base da correção das parcelas. */
+function atualizarIndices_(serieIncc) {
+  const r = UrlFetchApp.fetch('https://api.bcb.gov.br/dados/serie/bcdata.sgs.189/dados?formato=json&dataInicial=01/01/2015', { muteHttpExceptions: true });
+  if (r.getResponseCode() !== 200) throw new Error('BCB/SGS IGP-M respondeu ' + r.getResponseCode());
+  const mapa = {};
+  const pega = (serie, k) => (serie || []).forEach(p => { const [d, m, a] = p.data.split('/'); const mes = `${a}-${m}`; (mapa[mes] = mapa[mes] || {})[k] = Number(String(p.valor).replace(',', '.')); });
+  pega(serieIncc, 'incc'); pega(JSON.parse(r.getContentText()), 'igpm');
+  const linhas = Object.keys(mapa).sort().map(m => ["'" + m, mapa[m].incc ?? '', mapa[m].igpm ?? '']);
+  const sh = aba_('indices_mensais');
+  sh.clear();
+  sh.getRange(1, 1, linhas.length + 1, 3).setValues([['mes', 'incc_m_pct', 'igp_m_pct']].concat(linhas));
+  sh.setFrozenRows(1);
 }
 
 /** Função pura (testável): tabela própria + série SGS -> [[mes, %, cub, status], ...]
@@ -426,7 +441,7 @@ function montarDados_() {
   };
   return { ok: true, atualizadoEm: getMeta_('atualizado_em'), cols: COLS, parcelas, cub,
     unidades: tab(ABA.unidades), histUnidades: tab(ABA.histUnid),
-    empreendimentos: tab(ABA.emps), parcManuais: tab(ABA.parcM), vmdMensal: tab(ABA.vmd) };
+    empreendimentos: tab(ABA.emps), parcManuais: tab(ABA.parcM), vmdMensal: tab(ABA.vmd), indices: tab('indices_mensais') };
 }
 
 function json_(o) {
@@ -456,8 +471,10 @@ const UNID_MANUAIS = ['codigo_zabaleta', 'valor_lancamento', 'valor_tabela', 'fi
 const UNID_EDITAVEIS_MANUAL = ['empreendimento', 'unidade', 'tipo', 'andar', 'area_privativa', 'situacao',
   'cliente', 'contrato_valor', 'contrato_data'];
 const HIST_COLS = ['data', 'uid', 'empreendimento', 'unidade', 'campo', 'de', 'para', 'quem'];
-const EMP_COLS = ['empreendimento', 'sigla', 'data_lancamento', 'data_habite_se', 'observacoes'];
-const PARC_COLS = ['id', 'uid', 'vencimento', 'valor', 'recebido_em', 'valor_recebido', 'obs', 'criado_em'];
+const EMP_COLS = ['empreendimento', 'sigla', 'data_lancamento', 'data_habite_se', 'data_entrega', 'observacoes'];
+// indice: padrao (INCC até a entrega, IGP-M + 1% a.m. depois) | incc | igpm1 (IGP-M + 1% a.m.) | igpm | nenhum
+// base_mes: mês-base da correção (aaaa-mm), normalmente o mês do contrato
+const PARC_COLS = ['id', 'uid', 'vencimento', 'valor', 'recebido_em', 'valor_recebido', 'obs', 'criado_em', 'indice', 'base_mes'];
 const VMD_COLS = ['uid', 'mes', 'valor', 'obs', 'lancado_em', 'quem'];
 const ESCRITURA_OPCOES = ['não', 'em andamento', 'escriturada'];
 const UNID_RASTREAR = ['situacao', 'cliente', 'contrato_id', 'contrato_valor', 'contrato_situacao'];
@@ -793,10 +810,11 @@ function editarParcelas_(ops, quem) {
       const uid = String(o.uid || '');
       if (!/^M-/i.test(uid) || !unid[uid]) throw new Error('Parcela manual só para unidade manual existente: ' + uid);
       const id = 'P' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-      const r = PARC_COLS.map(() => '');
+      const r = t.cab.map(() => '');
       r[t.ix.id] = id; r[t.ix.uid] = uid; r[t.ix.vencimento] = iso_(o.vencimento); r[t.ix.valor] = num_(o.valor);
       r[t.ix.obs] = String(o.obs || ''); r[t.ix.criado_em] = agora;
-      t.dados.push(t.cab.map((c, i) => r[PARC_COLS.indexOf(c)] ?? '')); ids.push(id);
+      r[t.ix.indice] = String(o.indice || 'padrao'); r[t.ix.base_mes] = "'" + String(o.base_mes || '').slice(0, 7);
+      t.dados.push(r); ids.push(id);
       h(uid, '', 'incluída: ' + desc(t.dados[t.dados.length - 1]));
     } else {
       const i = t.dados.findIndex(r => String(r[t.ix.id]) === String(o.id));
@@ -804,7 +822,9 @@ function editarParcelas_(ops, quem) {
       const antes = desc(t.dados[i]), uid = String(t.dados[i][t.ix.uid]);
       if (o.op === 'del') { t.dados.splice(i, 1); h(uid, antes, 'excluída'); return; }
       Object.keys(o.campos || {}).forEach(k => {
-        if (!['vencimento', 'valor', 'recebido_em', 'valor_recebido', 'obs'].includes(k)) return;
+        if (!['vencimento', 'valor', 'recebido_em', 'valor_recebido', 'obs', 'indice', 'base_mes'].includes(k)) return;
+        if (k === 'indice') { t.dados[i][t.ix.indice] = String(o.campos[k] || 'padrao'); return; }
+        if (k === 'base_mes') { t.dados[i][t.ix.base_mes] = "'" + String(o.campos[k] || '').slice(0, 7); return; }
         t.dados[i][t.ix[k]] = ['vencimento', 'recebido_em'].includes(k) ? (o.campos[k] ? iso_(o.campos[k]) : '') : valorCampo_(k, o.campos[k]);
       });
       h(uid, antes, desc(t.dados[i]));
