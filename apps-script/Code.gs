@@ -441,7 +441,7 @@ function json_(o) {
 const UNID_COLS = ['uid', 'empreendimento_id', 'empreendimento', 'unidade', 'tipo', 'andar', 'area_privativa',
   'situacao', 'contrato_id', 'contrato_numero', 'contrato_data', 'contrato_valor', 'contrato_situacao',
   'cliente', 'cliente_id', 'titulo_receber', 'atualizado_em'];
-const UNID_MANUAIS = ['codigo_zabaleta', 'valor_lancamento', 'financeiro_manual', 'vmd', 'vmd_valor',
+const UNID_MANUAIS = ['codigo_zabaleta', 'valor_lancamento', 'valor_tabela', 'financeiro_manual', 'vmd', 'vmd_valor',
   'escritura', 'data_escritura', 'matricula', 'cartorio',
   'area_privativa_coberta', 'area_total', 'fracao_ideal', 'vinculada_a', 'valor_vinculo',
   'corretor', 'imobiliaria', 'gerente', 'tipo_venda', 'campanha', 'valor_tabela_venda', 'valor_dacao',
@@ -647,7 +647,7 @@ function histAppend_(linhas) {
   const ordenadas = rows.map(r => t.cab.map(c => r[HIST_COLS.indexOf(c)] ?? ''));
   t.sh.getRange(t.sh.getLastRow() + 1, 1, ordenadas.length, t.cab.length).setValues(ordenadas);
 }
-const NUMERICOS_ = ['valor_lancamento', 'vmd_valor', 'valor_vinculo', 'custo_mensal', 'valor_tabela_venda', 'valor_dacao', 'contrato_valor', 'area_privativa', 'area_privativa_coberta', 'area_total', 'fracao_ideal', 'valor', 'valor_recebido'];
+const NUMERICOS_ = ['valor_tabela', 'valor_lancamento', 'vmd_valor', 'valor_vinculo', 'custo_mensal', 'valor_tabela_venda', 'valor_dacao', 'contrato_valor', 'area_privativa', 'area_privativa_coberta', 'area_total', 'fracao_ideal', 'valor', 'valor_recebido'];
 function valorCampo_(k, v) {
   if (v === null || v === undefined) return '';
   if (NUMERICOS_.includes(k)) return v === '' ? '' : num_(v);
