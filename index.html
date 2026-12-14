@@ -1722,7 +1722,7 @@ td.c{text-align:center}
   </div>
 
   <div class="rx-bar">
-    <div class="rx-grp"><span class="rx-lbl">Empreend.</span><select class="rx-sel" id="rx-u-emp" onchange="RX.sel.clear();rxRender()"></select></div>
+    <div class="rx-grp"><span class="rx-lbl">Empreend.</span><select class="rx-sel" id="rx-u-emp" onchange="RX.sel.clear();rxReajPainel(true);rxRender()"></select></div>
     <div class="rx-grp"><span class="rx-lbl">Tipo</span><select class="rx-sel rx-uf" id="rx-u-tipo" onchange="rxRender()"></select></div>
     <div class="rx-grp"><span class="rx-lbl">Comercial</span><select class="rx-sel rx-uf" id="rx-u-com" onchange="rxRender()"></select></div>
     <div class="rx-grp"><span class="rx-lbl">Financeiro</span><select class="rx-sel rx-uf" id="rx-u-fin" onchange="rxRender()"></select></div>
@@ -1735,6 +1735,7 @@ td.c{text-align:center}
   </div>
 
   <div class="rx-emp" id="rx-u-empbox"></div>
+  <div class="rx-box" id="rx-u-reaj" style="display:none"></div>
   <div style="display:flex;gap:8px;margin-bottom:12px"><button class="mf" id="rx-vmd-btn" onclick="rxVmdPainel()">Lançar VMD do mês</button></div>
   <div class="rx-box" id="rx-vmd-painel" style="display:none"></div>
 
@@ -5662,6 +5663,7 @@ function rxRenderEmpBox(nome) {
     <label>Lançamento <input type="date" class="rx-in" id="rx-e-lanc" value="${rxEsc(lanc)}"></label>
     <label>Habite-se <input type="date" class="rx-in" id="rx-e-hab" value="${rxEsc(hab)}"></label>
     <button class="mf active" onclick="rxSalvarEmp()">Salvar</button>
+    <button class="mf" onclick="rxReajPainel()">Reajustar tabela (INCC ou manual)</button>
     <span style="color:var(--t3)">${lanc ? `Em lançamento até ${rxDiaLbl(rxAddDias(lanc, 30))}/${rxAddDias(lanc, 30).slice(0, 4)} · CUB do lançamento ${RX.cub[lanc.slice(0, 7)] ? RX.cub[lanc.slice(0, 7)].toLocaleString('pt-BR', {minimumFractionDigits: 2}) : '—'}` : 'Sem data de lançamento: unidades disponíveis aparecem como estoque.'} · ${hab ? (hab <= rxIso(new Date()) ? 'obra pronta' : 'habite-se previsto') : 'sem habite-se: obra produzindo'}</span>`;
 }
 async function rxSalvarEmp() {
@@ -5747,7 +5749,7 @@ function rxRenderUnid() {
       + `<td>${rxEsc(u.empreendimento)}</td><td><b style="color:var(--t)">${rxEsc(u.unidade)}</b>${rxIsBox(u) && u.vinculada_a ? ` <span class="tag tb" title="Vinculado">→ ${rxEsc(rxUnidRot(u.vinculada_a))}</span>` : ''}${rxIsDacao(u) ? ` <span class="tag ty">dação${u.origem_dacao ? ' ← ' + rxEsc(rxUnidRot(u.origem_dacao)) : ''}</span>` : ''}${!rxIsBox(u) && !rxIsDacao(u) && rxDacoesDe(u.uid).length ? ` <span class="tag ty">+${rxDacoesDe(u.uid).length} dação</span>` : ''}${!rxIsBox(u) && rxBoxesDe(u.uid).length ? ` <span class="tag tgray" title="${rxEsc(rxBoxesDe(u.uid).map(b => b.unidade).join(', '))}">+${rxBoxesDe(u.uid).length} box</span>` : ''}</td><td style="color:var(--t3)">${rxEsc(u.tipo)}</td>`
       + `<td class="r">${u.area_privativa ? num2(u.area_privativa) + ' m²' : '—'}</td><td>${rxDimsTags(d, res)}</td><td>${rxEsc(u.cliente) || '<span style="color:var(--t3)">—</span>'}</td>`
       + `<td class="r">${rxNum(u.valor_lancamento) ? rxFmtFull(rxConv(rxNum(u.valor_lancamento), lancDe(u))) : '—'}</td>`
-      + `<td class="r">${rxNum(u.valor_tabela) ? rxFmtFull(rxConv(rxNum(u.valor_tabela), hoje)) : '—'}</td>`
+      + `<td class="r">${rxNum(u.valor_tabela) ? rxFmtFull(rxConv(rxNum(u.valor_tabela), hoje)) + rxValorizTag(u) : '—'}</td>`
       + `<td class="r">${rxNum(u.contrato_valor) ? rxFmtFull(rxConv(rxNum(u.contrato_valor), String(u.contrato_data || '').slice(0, 10) || hoje)) : '—'}</td>`
       + `<td class="r">${res.ab ? rxFmtFull(res.ab) : '—'}</td><td class="r ${res.venc ? 'dn' : ''}">${res.venc ? rxFmtFull(res.venc) : '—'}</td></tr>`;
   }).join('') + (ordenada.length > MAX ? `<tr><td colspan="12" style="color:var(--t3)">Mostrando ${MAX} de ${ordenada.length}. Use os filtros.</td></tr>` : '')
@@ -5790,6 +5792,8 @@ function rxFichaUnid(uid) {
     <div class="rx-ro">
       ${ro('Tipo', rxEsc(u.tipo))}${ro('Andar', rxEsc(u.andar))}${ro('Área privativa', u.area_privativa ? num2(u.area_privativa) + ' m²' : '')}
       ${ro('Priv. coberta', u.area_privativa_coberta ? num2(u.area_privativa_coberta) + ' m²' : '')}${ro('Área real total', u.area_total ? num2(u.area_total) + ' m²' : '')}${ro('Fração ideal', u.fracao_ideal ? num2(u.fracao_ideal) : '')}
+      ${rxNum(u.valor_tabela) ? ro('Tabela atual', rxFmtFull(rxNum(u.valor_tabela)) + ' · ' + cubs(u.valor_tabela, hoje)) : ''}
+      ${rxValoriz(u) ? ro('Valorização da tabela', `<span class="${rxValoriz(u).nom >= 0 ? 'up' : 'dn'}">${rxPct(rxValoriz(u).nom)}</span> nominal · <span class="${rxValoriz(u).real >= 0 ? 'up' : 'dn'}">${rxPct(rxValoriz(u).real)}</span> acima do CUB`) : ''}
       ${ro('Lançamento em CUB', cubs(u.valor_lancamento, lanc || hoje))}${ro('Venda em CUB', cubs(u.contrato_valor, u.contrato_data || hoje))}
       ${ro('Recebido', `<span class="up">${rxFmtFull(res.rec)}</span>`)}${ro('A receber', rxFmtFull(res.ab))}${ro('Vencido', `<span class="${res.venc ? 'dn' : ''}">${rxFmtFull(res.venc)}${res.nVenc ? ' · ' + res.nVenc + ' parc.' : ''}</span>`)}
       ${RX.extrasUnid.map(c => ro(c.replace(/_/g, ' '), rxEsc(u[c]))).join('')}
@@ -5837,6 +5841,19 @@ function rxFichaUnid(uid) {
     <div class="rx-form">${rxCamposFicha(u).map(k => `<label>${RX_CAMPOS[k].rot}${rxInput(k, u[k], 'rx-f-' + k, RX_CAMPOS[k].soManual && !man, u.empreendimento)}</label>`).join('')}</div>
     <div style="display:flex;gap:8px;align-items:center;margin-bottom:18px"><button class="mf active" onclick="rxSalvarFicha('${rxEsc(uid)}')">Salvar alterações</button>
       <span style="font-size:11px;color:var(--t3)">Financeiro em "Automático" = quitada quando não há parcela em aberto.${man ? '' : ' Campos cinza vêm do Sienge.'}</span></div>
+    ${(() => {
+      const ev = RX.histUnid.filter(h => String(h.uid) === String(u.uid) && h.campo === 'valor_tabela').sort((a, b) => String(a.data).localeCompare(String(b.data)));
+      if (!ev.length && !rxNum(u.valor_lancamento)) return '';
+      const linhas = [];
+      if (rxNum(u.valor_lancamento)) linhas.push({ d: lanc || '', v: rxNum(u.valor_lancamento), rot: 'lançamento' });
+      ev.forEach(h => linhas.push({ d: String(h.data).slice(0, 10), v: rxNum(h.para), rot: h.quem || '' }));
+      return `<div class="drawer-title" style="margin-bottom:8px">Evolução da tabela</div><div class="tw" style="max-height:200px;overflow-y:auto;margin-bottom:18px"><table><thead><tr><th>Data</th><th style="text-align:right">Valor</th><th style="text-align:right">Variação</th><th style="text-align:right">Acumulado</th><th style="text-align:right">INCC no período</th><th>Origem</th></tr></thead><tbody>
+        ${linhas.map((l, i) => { const a = linhas[i - 1], b0 = linhas[0];
+          const cubDe = d => rxCubDe(String(d || hoje).slice(0, 7));
+          const incc = i && a.d && l.d ? cubDe(l.d) / cubDe(a.d) - 1 : null;
+          return `<tr><td>${l.d ? rxDiaLbl(l.d) + '/' + l.d.slice(2, 4) : '—'}</td><td class="r">${rxFmtFull(l.v)}</td><td class="r">${i ? rxPct(l.v / a.v - 1) : '—'}</td><td class="r">${i ? rxPct(l.v / b0.v - 1) : '—'}</td><td class="r" style="color:var(--t3)">${incc === null ? '—' : rxPct(incc)}</td><td style="color:var(--t3)">${rxEsc(l.rot)}</td></tr>`; }).join('')}
+      </tbody></table></div>`;
+    })()}
     <div class="drawer-title" style="margin-bottom:8px">VMD mês a mês</div>
     <div style="margin-bottom:18px">
       <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:11px;color:var(--t3);margin-bottom:8px">
@@ -5887,6 +5904,78 @@ async function rxSalvarFicha(uid) {
   if (!Object.keys(campos).length) { rxToast('Nada mudou.'); return; }
   await rxSalvarUnid([{ uid: u.uid, campos }], `${u.unidade}: ${Object.keys(campos).length} campo(s) salvo(s)`);
 }
+// ── Tabela: valorização e reajuste por empreendimento ──
+const rxPct = x => (x > 0 ? '+' : '') + (x * 100).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + '%';
+function rxValoriz(u) {
+  const tab = rxNum(u.valor_tabela), lanc = rxNum(u.valor_lancamento);
+  if (!tab || !lanc) return null;
+  const e = RX.emps[u.empreendimento] || {}, dl = String(e.data_lancamento || '').slice(0, 7), hoje = rxIso(new Date()).slice(0, 7);
+  const nom = tab / lanc - 1;
+  const real = dl && RX.cubMeses.length ? (tab / rxCubDe(hoje)) / (lanc / rxCubDe(dl)) - 1 : nom;
+  return { nom, real };
+}
+function rxValorizTag(u) {
+  const v = rxValoriz(u); if (!v) return '';
+  return ` <span style="font-size:10px" class="${v.nom >= 0 ? 'up' : 'dn'}" title="Desde o lançamento · acima do CUB: ${rxPct(v.real)}">${rxPct(v.nom)}</span>`;
+}
+function rxReajPainel(fechar) {
+  const el = document.getElementById('rx-u-reaj'), emp = document.getElementById('rx-u-emp').value;
+  if (fechar || !emp || el.style.display !== 'none') { el.style.display = 'none'; return; }
+  const hoje = rxIso(new Date()).slice(0, 7);
+  const ultCub = RX.cubMeses.filter(m => m <= hoje && RX.cub[m]).slice(-1)[0] || hoje;
+  // início sugerido: último reajuste de tabela do empreendimento, ou o lançamento
+  const uids = new Set(RX.unidades.filter(u => u.empreendimento === emp).map(u => String(u.uid)));
+  const ult = RX.histUnid.filter(h => h.campo === 'valor_tabela' && uids.has(String(h.uid))).map(h => String(h.data).slice(0, 7)).sort().slice(-1)[0];
+  const e = RX.emps[emp] || {}, ini = ult || String(e.data_lancamento || '').slice(0, 7) || rxAddMes(ultCub, -1);
+  el.style.display = '';
+  el.innerHTML = `<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px"><h4 style="margin:0">Reajustar tabela · ${rxEsc(emp)}</h4>
+      <button class="mf" style="margin-left:auto" onclick="rxReajPainel(true)">✕ fechar</button></div>
+    <div class="rx-form">
+      <label>Como<select class="rx-in" id="rx-rj-modo" onchange="rxReajPrev()"><option value="incc">Pelo INCC (CUB próprio)</option><option value="manual">Percentual manual</option></select></label>
+      <label>De (mês)<input type="month" class="rx-in" id="rx-rj-de" value="${ini}" oninput="rxReajPrev()"></label>
+      <label>Até (mês)<input type="month" class="rx-in" id="rx-rj-ate" value="${ultCub}" oninput="rxReajPrev()"></label>
+      <label>% manual<input type="number" step="0.01" class="rx-in" id="rx-rj-pct" placeholder="ex.: 2,5 ou -1" oninput="rxReajPrev()"></label>
+      <label>Aplicar em<select class="rx-in" id="rx-rj-alvo" onchange="rxReajPrev()"><option value="disp">Disponíveis (lançamento e estoque)</option><option value="todas">Todas as unidades</option></select></label>
+      <label>Arredondar<select class="rx-in" id="rx-rj-arr" onchange="rxReajPrev()"><option value="1">R$ 1</option><option value="10">R$ 10</option><option value="100" selected>R$ 100</option><option value="1000">R$ 1.000</option></select></label>
+      <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" class="rx-ck" id="rx-rj-box" onchange="rxReajPrev()"> incluir vagas/boxes</label>
+    </div>
+    <div id="rx-rj-prev" style="font-size:12px;color:var(--t2);margin-bottom:10px"></div>
+    <button class="mf active" onclick="rxReajAplicar()">Aplicar reajuste</button>
+    <span style="font-size:11px;color:var(--t3)"> Base: tabela atual (ou o valor de lançamento, se a unidade ainda não tem tabela). Cada unidade guarda o reajuste no histórico.</span>`;
+  rxReajPrev();
+}
+function rxReajCalc() {
+  const emp = document.getElementById('rx-u-emp').value, hoje = rxIso(new Date());
+  const modo = document.getElementById('rx-rj-modo').value, de = document.getElementById('rx-rj-de').value, ate = document.getElementById('rx-rj-ate').value;
+  const pctMan = Number(String(document.getElementById('rx-rj-pct').value).replace(',', '.'));
+  const alvo = document.getElementById('rx-rj-alvo').value, arr = Number(document.getElementById('rx-rj-arr').value), box = document.getElementById('rx-rj-box').checked;
+  document.getElementById('rx-rj-de').disabled = document.getElementById('rx-rj-ate').disabled = modo !== 'incc';
+  document.getElementById('rx-rj-pct').disabled = modo !== 'manual';
+  let fator = null, txt = '';
+  if (modo === 'incc') {
+    if (de && ate && RX.cubMeses.length) { fator = rxCubDe(ate) / rxCubDe(de); txt = `CUB ${rxMesLbl(de)} ${rxCubDe(de).toLocaleString('pt-BR', { minimumFractionDigits: 2 })} → ${rxMesLbl(ate)} ${rxCubDe(ate).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`; }
+  } else if (!isNaN(pctMan) && document.getElementById('rx-rj-pct').value !== '') { fator = 1 + pctMan / 100; txt = 'percentual manual'; }
+  const unids = RX.unidades.filter(u => u.empreendimento === emp && (box || !rxIsBox(u)) && !rxIsDacao(u)
+    && (alvo === 'todas' || ['em lançamento', 'estoque'].includes(rxDims(u, hoje).com))
+    && (rxNum(u.valor_tabela) || rxNum(u.valor_lancamento)));
+  const itens = fator ? unids.map(u => { const base = rxNum(u.valor_tabela) || rxNum(u.valor_lancamento); return { u, base, novo: Math.round(base * fator / arr) * arr }; }) : [];
+  return { fator, txt, unids, itens };
+}
+function rxReajPrev() {
+  const c = rxReajCalc(), el = document.getElementById('rx-rj-prev');
+  if (!c.fator) { el.innerHTML = 'Informe o período ou o percentual.'; return; }
+  const antes = c.itens.reduce((s, i) => s + i.base, 0), depois = c.itens.reduce((s, i) => s + i.novo, 0);
+  el.innerHTML = `<b style="color:var(--t)">${rxPct(c.fator - 1)}</b> (${rxEsc(c.txt)}) em <b style="color:var(--t)">${c.itens.length}</b> unidade(s) · tabela total ${rxFmtFull(antes)} → <b class="up">${rxFmtFull(depois)}</b>`
+    + (c.itens.length ? `<div style="color:var(--t3);margin-top:4px">Ex.: ${c.itens.slice(0, 3).map(i => `${rxEsc(i.u.unidade)} ${rxFmtFull(i.base)} → ${rxFmtFull(i.novo)}`).join(' · ')}</div>` : '<div style="color:var(--t3);margin-top:4px">Nenhuma unidade com tabela ou valor de lançamento para reajustar.</div>');
+}
+async function rxReajAplicar() {
+  const c = rxReajCalc();
+  if (!c.fator || !c.itens.length) { rxToast('Nada para reajustar.'); return; }
+  if (!confirm(`Reajustar a tabela de ${c.itens.length} unidade(s) em ${rxPct(c.fator - 1)}?`)) return;
+  const n = await rxSalvarUnid(c.itens.map(i => ({ uid: i.u.uid, campos: { valor_tabela: i.novo } })), `Tabela reajustada em ${rxPct(c.fator - 1)} (${c.itens.length} unidades)`);
+  if (n >= 0) rxReajPainel(true);
+}
+
 function rxCriarDacao(origUid) {
   const o = rxUnidPorUid(origUid); if (!o) return;
   const g = id => document.getElementById(id).value.trim();
