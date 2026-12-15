@@ -475,7 +475,7 @@ const UNID_MANUAIS = ['codigo_zabaleta', 'valor_lancamento', 'valor_tabela', 'fi
 const UNID_EDITAVEIS_MANUAL = ['empreendimento', 'unidade', 'tipo', 'andar', 'area_privativa', 'situacao',
   'cliente', 'contrato_valor', 'contrato_data'];
 const HIST_COLS = ['data', 'uid', 'empreendimento', 'unidade', 'campo', 'de', 'para', 'quem'];
-const EMP_COLS = ['empreendimento', 'sigla', 'data_lancamento', 'data_habite_se', 'data_entrega', 'observacoes'];
+const EMP_COLS = ['empreendimento', 'sigla', 'data_lancamento', 'data_habite_se', 'data_entrega', 'observacoes', 'ordem'];
 // indice: padrao (INCC até a entrega, IGP-M + 1% a.m. depois) | incc | igpm1 (IGP-M + 1% a.m.) | igpm | nenhum
 // base_mes: mês-base da correção (aaaa-mm), normalmente o mês do contrato
 const PARC_COLS = ['id', 'uid', 'vencimento', 'valor', 'recebido_em', 'valor_recebido', 'obs', 'criado_em', 'indice', 'base_mes'];
@@ -988,6 +988,20 @@ function cadastrarPilotoMiguelZabaleta() {
   const te = tabela_(ABA.emps, EMP_COLS);
   if (!te.dados.some(r => String(r[te.ix.empreendimento]) === emp)) editarEmpreendimento_(emp, { sigla: 'MZ' }, 'piloto (NBR 12721)');
   log_(`Piloto Miguel Zabaleta: ${itens.length} unidade(s) incluída(s).`);
+}
+
+/** Os 6 empreendimentos na ordem dos botões do Raio-X. Pode rodar de novo: só cria o que falta e acerta a ordem. */
+function criarEmpreendimentosPadrao() {
+  const lista = [['Central Park', 'CP'], ['Royal Park', 'RP'], ['Residencial Miguel Zabaleta', 'MZ'], ['Zabaleta Office', 'ZO'], ['Zabaleta Tower', 'ZT'], ['Zabaleta Milano', 'ZM']];
+  const te = tabela_(ABA.emps, EMP_COLS);
+  lista.forEach(([nome, sigla], i) => {
+    const r = te.dados.find(x => String(x[te.ix.empreendimento]) === nome);
+    const campos = { ordem: String(i + 1) };
+    if (!r || !String(r[te.ix.sigla] || '')) campos.sigla = sigla;
+    editarEmpreendimento_(nome, campos, 'cadastro de empreendimentos');
+  });
+  const msg = 'Empreendimentos: ' + lista.map(x => x[0]).join(', ');
+  Logger.log(msg); log_(msg); return msg;
 }
 
 /** Zabaleta Office (ZO): 111 salas + 50 boxes do Quadro IV-B da NBR 12721 (24/03/2023). Pode rodar de novo sem duplicar. */

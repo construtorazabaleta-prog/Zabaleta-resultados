@@ -1702,6 +1702,12 @@ td.c{text-align:center}
   .rx-u-tags .tag{font-size:9px;padding:1px 5px}
   .rx-bulk{position:sticky;top:58px;z-index:30;display:none;align-items:center;gap:8px;flex-wrap:wrap;background:var(--bg3);border:1px solid var(--gold);border-radius:8px;padding:10px 14px;margin-bottom:12px;box-shadow:0 6px 20px rgba(0,0,0,.35)}
   .rx-bulk.on{display:flex}
+  .rx-emps{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:2px 0 14px}
+  .rx-emps .eb{background:var(--bg2);border:1px solid var(--b2);border-radius:8px;padding:9px 14px;color:var(--t2);font:600 13px/1.1 'Barlow Condensed',sans-serif;letter-spacing:.6px;text-transform:uppercase;cursor:pointer;display:flex;flex-direction:column;align-items:flex-start;gap:3px;min-width:120px}
+  .rx-emps .eb small{font:400 10.5px/1 inherit;font-family:inherit;letter-spacing:0;text-transform:none;color:var(--t3)}
+  .rx-emps .eb:hover{border-color:var(--gold);color:var(--t)}
+  .rx-emps .eb.on{border-color:var(--gold);background:rgba(212,175,55,.12);color:var(--t)}
+  .rx-emps .eb.novo{border-style:dashed;color:var(--t3);justify-content:center}
   .rx-nbadge{display:inline-block;min-width:16px;padding:0 5px;margin-left:4px;border-radius:8px;background:#e8913a;color:#fff;font-size:10px;line-height:16px;text-align:center}
   .rx-kanban{display:grid;grid-template-columns:repeat(var(--cols,3),minmax(220px,1fr));gap:12px;align-items:start}
   .rx-kcol{background:var(--bg2);border:1px solid var(--b);border-radius:8px;padding:10px;min-height:160px}
@@ -1760,6 +1766,7 @@ td.c{text-align:center}
     <div class="card rx-kf" data-kf="tr" onclick="rxKF('tr')" title="Clique para filtrar a lista"><div class="klbl">Não transferidas</div><div class="kval" id="rx-u-k-tr">—</div><div class="ksub" id="rx-u-k-tr-s"></div></div>
     <div class="card rx-kf" data-kf="dac" onclick="rxKF('dac')" title="Clique para filtrar a lista"><div class="klbl">Imóveis recebidos em dação</div><div class="kval" id="rx-u-k-dac">—</div><div class="ksub" id="rx-u-k-dac-s"></div></div>
   </div>
+  <div class="rx-emps" id="rx-u-empbtns"></div>
 
   <div class="rx-bar">
     <div class="rx-grp"><span class="rx-lbl">Empreend.</span><select class="rx-sel" id="rx-u-emp" onchange="RX.sel.clear();rxReajPainel(true);rxRender()"></select></div>
@@ -5691,6 +5698,38 @@ function rxDimsTags(d, res) {
 const RX_DIM_CURTO = { 'retirada de lucro': 'retir. lucro', 'patrimônio construtora': 'patrimônio const.' };
 const rxDimsTexto = d => [d.com, d.fin, d.obra, d.vmd, d.transf, d.chaves ? 'chave entregue' : ''].filter(Boolean).map(v => RX_DIM_CURTO[v] || v).join(' · ').toUpperCase();
 
+/** empreendimentos na ordem definida (coluna "ordem" do cadastro); os que só existem nas unidades vão no fim */
+function rxEmpsOrdenados() {
+  const nomes = new Set(Object.keys(RX.emps || {}).concat(RX.unidades.map(u => u.empreendimento)).filter(Boolean));
+  const ord = n => { const o = Number((RX.emps[n] || {}).ordem); return isNaN(o) || !(RX.emps[n] || {}).ordem ? 999 : o; };
+  return [...nomes].sort((a, b) => ord(a) - ord(b) || a.localeCompare(b));
+}
+const rxEmpCurto = n => String(n).replace(/^Residencial\s+/i, '');
+function rxRenderEmpBtns() {
+  const el = document.getElementById('rx-u-empbtns'); if (!el) return;
+  const atual = document.getElementById('rx-u-emp').value;
+  const princ = n => RX.unidades.filter(u => u.empreendimento === n && !rxIsBox(u) && !rxIsDacao(u)).length;
+  el.innerHTML = `<button class="eb${atual ? '' : ' on'}" onclick="rxEmpBtn('')">Todos<small>${RX.unidades.filter(u => !rxIsBox(u) && !rxIsDacao(u)).length} unidades</small></button>`
+    + rxEmpsOrdenados().map(n => `<button class="eb${atual === n ? ' on' : ''}" onclick="rxEmpBtn(this.dataset.n)" data-n="${rxEsc(n)}" title="${rxEsc(n)}">${rxEsc(rxEmpCurto(n))}<small>${princ(n) ? princ(n) + ' unidades' : 'sem unidades ainda'}</small></button>`).join('')
+    + (RX.usuario && RX.usuario.perfil !== 'leitor' || RX.demo ? `<button class="eb novo" onclick="rxNovoEmp()">+ Novo empreendimento</button>` : '');
+}
+function rxEmpBtn(n) {
+  const sel = document.getElementById('rx-u-emp');
+  if (![...sel.options].some(o => o.value === n)) sel.add(new Option(n, n));
+  sel.value = n; RX.sel.clear(); rxReajPainel(true); rxRender();
+}
+async function rxNovoEmp() {
+  const nome = (prompt('Nome do novo empreendimento:') || '').trim(); if (!nome) return;
+  if (RX.emps[nome]) { rxToast('Esse empreendimento já existe.'); return; }
+  const sigla = (prompt('Sigla curta (ex.: ZT):', nome.split(/\s+/).filter(w => w.length > 2).map(w => w[0]).join('').toUpperCase().slice(0, 3)) || '').trim();
+  const ordem = Math.max(0, ...Object.values(RX.emps).map(e => Number(e.ordem) || 0)) + 1;
+  try {
+    await rxPost({ acao: 'empreendimento', empreendimento: nome, campos: { sigla, ordem } });
+    RX.emps[nome] = { empreendimento: nome, sigla, ordem };
+    rxPrepFiltrosUnid(); rxEmpBtn(nome);
+    rxToast('Empreendimento criado' + (RX.demo ? ' (sem login, não grava)' : ''));
+  } catch (e) { rxToast('⚠ ' + e.message, 6000); }
+}
 function rxPrepFiltrosUnid() {
   const opts = (id, vals, todos) => {
     const el = document.getElementById(id); if (!el) return;
@@ -5698,7 +5737,7 @@ function rxPrepFiltrosUnid() {
     el.innerHTML = `<option value="">${todos}</option>` + vals.map(v => `<option value="${rxEsc(v)}">${rxEsc(v)}</option>`).join('');
     if (vals.includes(atual)) el.value = atual;
   };
-  opts('rx-u-emp', [...new Set(RX.unidades.map(u => u.empreendimento))].filter(Boolean).sort(), 'Todos');
+  opts('rx-u-emp', rxEmpsOrdenados(), 'Todos');
   opts('rx-u-tipo', [...new Set(RX.unidades.map(u => u.tipo))].filter(Boolean).sort(), 'Todos');
   opts('rx-u-com', ['em lançamento', 'estoque', 'vendida', 'permuta', 'retirada de lucro', 'patrimônio construtora'], 'Todos');
   opts('rx-u-fin', ['a receber', 'quitada'], 'Todos');
@@ -5990,7 +6029,7 @@ function rxRenderUnid() {
   const val = id => document.getElementById(id).value;
   const emp = val('rx-u-emp'), tipo = val('rx-u-tipo'), fCom = val('rx-u-com'), fFin = val('rx-u-fin'), fObra = val('rx-u-obra'), fVmd = val('rx-u-vmd'), fTr = val('rx-u-tr');
   const q = val('rx-u-busca').trim().toLowerCase();
-  rxRenderEmpBox(emp);
+  rxRenderEmpBox(emp); rxRenderEmpBtns();
   const base = RX.unidades.filter(u => !emp || u.empreendimento === emp);
   const info = new Map(base.map(u => { const res = rxResumoUnid(u, hoje); return [u, { res, d: rxDims(u, hoje, res) }]; }));
   const lista = base.filter(u => {
