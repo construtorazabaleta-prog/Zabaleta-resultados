@@ -463,6 +463,7 @@ const UNID_COLS = ['uid', 'empreendimento_id', 'empreendimento', 'unidade', 'tip
   'cliente', 'cliente_id', 'titulo_receber', 'atualizado_em'];
 const UNID_MANUAIS = ['codigo_zabaleta', 'valor_lancamento', 'valor_tabela', 'financeiro_manual', 'vmd', 'vmd_valor',
   'escritura', 'data_escritura', 'matricula', 'cartorio', 'inscricao_municipal', 'iptu', 'protocolo_vmd',
+  'chaves_data', 'termo_vistoria', 'termo_entrega',
   'rel_nome', 'rel_aniversario', 'rel_trabalho', 'rel_filhos', 'rel_tipo_pessoa', 'rel_obs',
   'area_privativa_coberta', 'area_total', 'fracao_ideal', 'vinculada_a', 'valor_vinculo',
   'corretor', 'imobiliaria', 'gerente', 'tipo_venda', 'campanha', 'valor_tabela_venda', 'valor_dacao',
@@ -653,6 +654,7 @@ function doPost(e) {
     if (req.acao === 'empreendimento') return json_(editarEmpreendimento_(req.empreendimento, req.campos || {}, quem));
     if (req.acao === 'vmd') return json_(lancarVmd_(req.itens || [], quem));
     if (req.acao === 'atendimentos') return json_(editarAtendimentos_(req.ops || [], quem));
+    if (req.acao === 'upload') return json_(enviarDocumento_(req, quem));
     return json_({ ok: false, erro: 'ação desconhecida' });
   } catch (err) {
     return json_({ ok: false, erro: err.message });
@@ -1036,6 +1038,40 @@ function log_(msg) {
 }
 
 
+// ═══════════════════════ DOCUMENTOS DA UNIDADE (termo de vistoria / termo de entrega) ═══════════════════════
+const PASTA_DOCS = 'Raio-X Zabaleta - Documentos das unidades';
+const DOC_CAMPOS = { vistoria: 'termo_vistoria', entrega: 'termo_entrega' };
+function pasta_(pai, nome) { const it = pai.getFoldersByName(nome); return it.hasNext() ? it.next() : pai.createFolder(nome); }
+/** Salva o arquivo no Drive da Zabaleta (pasta por empreendimento/unidade), dá acesso de leitura aos usuários do sistema e grava o link na unidade. */
+function enviarDocumento_(req, quem) {
+  const campo = DOC_CAMPOS[req.tipo];
+  if (!campo) throw new Error('Tipo de documento inválido.');
+  const uid = String(req.uid || '');
+  const t = tabela_(ABA.unidades, UNID_COLS.concat(UNID_MANUAIS));
+  const r = t.dados.find(x => String(x[t.ix.uid]) === uid);
+  if (!r) throw new Error('Unidade não encontrada: ' + uid);
+  const bytes = Utilities.base64Decode(String(req.base64 || ''));
+  if (!bytes.length) throw new Error('Arquivo vazio.');
+  if (bytes.length > 15 * 1024 * 1024) throw new Error('Arquivo maior que 15 MB.');
+  const emp = String(r[t.ix.empreendimento] || 'Sem empreendimento'), un = String(r[t.ix.unidade] || uid);
+  const raiz = pasta_(DriveApp.getRootFolder(), PASTA_DOCS);
+  const pasta = pasta_(pasta_(raiz, emp), un);
+  const nome = (req.tipo === 'vistoria' ? 'Termo de vistoria' : 'Termo de entrega') + ' - ' + emp + ' ' + un + ' - ' + String(req.nome || 'arquivo');
+  const arq = pasta.createFile(Utilities.newBlob(bytes, String(req.mime || 'application/octet-stream'), nome));
+  const leitores = usuariosAtivos_().filter(e => e && e !== Session.getEffectiveUser().getEmail().toLowerCase());
+  leitores.forEach(e => { try { arq.addViewer(e); } catch (err) { /* e-mail sem conta Google */ } });
+  const link = arq.getUrl();
+  editarUnidades_([{ uid, campos: { [campo]: link } }], quem);
+  return { ok: true, link, campo };
+}
+function usuariosAtivos_() {
+  const sh = SpreadsheetApp.getActive().getSheetByName(ABA_USUARIOS);
+  if (!sh || sh.getLastRow() < 2) return [];
+  const d = sh.getDataRange().getValues(), cab = d[0].map(String);
+  const ie = cab.indexOf('email'), ia = cab.indexOf('ativo');
+  return d.slice(1).filter(x => ia < 0 || String(x[ia]).toLowerCase() !== 'não').map(x => String(x[ie] || '').trim().toLowerCase()).filter(Boolean);
+}
+
 // ═══════════════════════ ATENDIMENTOS E DEMANDAS (CX) ═══════════════════════
 /**
  * Cada linha é um atendimento ao cliente. tipo: registro (só a conversa, fica arquivada) | demanda.
@@ -1140,6 +1176,7 @@ function importarPlanilhaAdm_(dados, emp, QUEM, rotulo) {
     const c = {};
     if (novo) Object.assign(c, { empreendimento: emp, unidade: d.unidade, tipo: d.tipo || '' });
     ['cliente', 'contrato_data', 'financeiro_manual', 'escritura', 'matricula', 'inscricao_municipal', 'iptu', 'protocolo_vmd'].forEach(k => { if (d[k] !== undefined) c[k] = d[k]; });
+    if (d.chaves_data && !g(d.uid, 'chaves_data')) c.chaves_data = d.chaves_data;
     if (d.rel_aniversario && !g(d.uid, 'rel_aniversario')) c.rel_aniversario = d.rel_aniversario;
     if (d.situacao) {
       const s = g(d.uid, 'situacao').toLowerCase();

@@ -5508,6 +5508,9 @@ const RX_CAMPOS = {
   inscricao_municipal: { rot: 'Inscrição municipal', tipo: 'txt' },
   iptu:              { rot: 'IPTU', tipo: 'txt' },
   protocolo_vmd:     { rot: 'Protocolo VMD', tipo: 'txt' },
+  chaves_data:       { rot: 'Entrega das chaves', tipo: 'data' },
+  termo_vistoria:    { rot: 'Termo de vistoria (link)', tipo: 'txt' },
+  termo_entrega:     { rot: 'Termo de entrega (link)', tipo: 'txt' },
   rel_nome:          { rot: 'Nome / como chamar', tipo: 'txt', rel: true },
   rel_aniversario:   { rot: 'Aniversário', tipo: 'data', rel: true },
   rel_trabalho:      { rot: 'Onde trabalha', tipo: 'txt', rel: true },
@@ -5650,7 +5653,7 @@ function rxDims(u, hoje, res) {
   const vmd = ['sim', 's', 'c/ vmd', 'true', '1'].includes(vmdTxt) || (vmdTxt === '' && rxNum(u.vmd_valor) > 0) ? 'c/ vmd' : 's/ vmd';
   const esc = String(u.escritura || '').toLowerCase();
   const transf = ['vendida', 'permuta', 'retirada de lucro'].includes(com) ? (esc === 'escriturada' ? 'transferida' : 'não transferida') : '';
-  const d = { com, fin, finManual, obra, vmd, transf, escAnd: esc === 'em andamento' };
+  const d = { com, fin, finManual, obra, vmd, transf, escAnd: esc === 'em andamento', chaves: /^\d{4}-\d{2}-\d{2}/.test(String(u.chaves_data || '')) ? String(u.chaves_data).slice(0, 10) : '' };
   // Box vinculado e sem situação própria: acompanha o apto/sala (comercial, financeiro e, se não tiver escritura própria, transferência)
   if (rxIsBox(u) && u.vinculada_a && (!sit || sit === 'disponível')) {
     const apt = rxUnidPorUid(u.vinculada_a);
@@ -5665,10 +5668,10 @@ function rxDims(u, hoje, res) {
 }
 function rxDimsTags(d, res) {
   const tag = (v, extra) => v ? `<span class="tag ${RX_DIM_TAG[v] || 'tgray'}">${rxEsc(RX_DIM_CURTO[v] || v)}${extra || ''}</span>` : '';
-  return `<div class="rx-u-tags">${d.herdado ? `<span class="tag tgray" title="Acompanha a unidade ${rxEsc(d.herdado)}">↳ ${rxEsc(d.herdado)}</span>` : ''}${tag(d.com)}${tag(d.fin, d.finManual ? ' ✎' : (d.fin === 'a receber' && res && res.venc > 0 ? ' · vencido' : ''))}${tag(d.obra)}${tag(d.vmd)}${tag(d.transf, d.transf === 'não transferida' && d.escAnd ? ' · em andamento' : '')}</div>`;
+  return `<div class="rx-u-tags">${d.herdado ? `<span class="tag tgray" title="Acompanha a unidade ${rxEsc(d.herdado)}">↳ ${rxEsc(d.herdado)}</span>` : ''}${tag(d.com)}${tag(d.fin, d.finManual ? ' ✎' : (d.fin === 'a receber' && res && res.venc > 0 ? ' · vencido' : ''))}${tag(d.obra)}${tag(d.vmd)}${tag(d.transf, d.transf === 'não transferida' && d.escAnd ? ' · em andamento' : '')}${d.chaves ? `<span class="tag tg" title="Chaves entregues em ${d.chaves.slice(8, 10)}/${d.chaves.slice(5, 7)}/${d.chaves.slice(0, 4)}">🔑 chave entregue</span>` : ''}</div>`;
 }
 const RX_DIM_CURTO = { 'retirada de lucro': 'retir. lucro', 'patrimônio construtora': 'patrimônio const.' };
-const rxDimsTexto = d => [d.com, d.fin, d.obra, d.vmd, d.transf].filter(Boolean).map(v => RX_DIM_CURTO[v] || v).join(' · ').toUpperCase();
+const rxDimsTexto = d => [d.com, d.fin, d.obra, d.vmd, d.transf, d.chaves ? 'chave entregue' : ''].filter(Boolean).map(v => RX_DIM_CURTO[v] || v).join(' · ').toUpperCase();
 
 function rxPrepFiltrosUnid() {
   const opts = (id, vals, todos) => {
@@ -6109,6 +6112,7 @@ function rxFichaUnid(uid) {
     </div>
     ${u.observacoes ? `<div style="font-size:12px;color:var(--t2);background:var(--bg3);border:1px solid var(--b);border-radius:6px;padding:9px 11px;margin-bottom:14px;white-space:pre-wrap"><b style="display:block;font-size:10px;color:var(--t3);text-transform:uppercase;letter-spacing:.7px;font-weight:400;margin-bottom:3px">Observações</b>${rxEsc(u.observacoes)}</div>` : ''}
     ${!rxIsBox(u) ? `<div class="g2 rx-g2" style="margin-bottom:18px">${rxRelCard(u)}${rxAtendCard(u)}</div>` : ''}
+    ${(d.obra === 'pronta' || d.chaves || u.termo_vistoria || u.termo_entrega) && !rxIsBox(u) ? rxChavesCard(u, d) : ''}
     ${rxIsDacao(u) ? `<div style="font-size:12px;color:var(--t2);margin-bottom:14px">Imóvel recebido em dação${u.origem_dacao ? ` na venda da unidade <span class="tag tb" style="cursor:pointer" onclick="rxAbrirUnid('${rxEsc(u.origem_dacao)}')">${rxEsc(rxUnidRot(u.origem_dacao))}</span>` : ''}${u.endereco ? ' · ' + rxEsc(u.endereco) : ''}${rxNum(u.custo_mensal) ? ` · custa <b class="dn">${rxFmtFull(rxNum(u.custo_mensal))}/mês</b>` : ''}</div>` : ''}
     ${!rxIsBox(u) && !rxIsDacao(u) ? `<div class="drawer-title" style="margin-bottom:8px">Imóveis recebidos em dação</div>
     <div style="margin-bottom:16px">
@@ -6458,6 +6462,52 @@ async function rxRelSalvar(uid) {
   if (n >= 0) { RX.relEdit = null; rxFichaUnid(uid); }
 }
 function rxFichaEditar() { RX.fichaEdit = !RX.fichaEdit; if (RX.unidSel) rxFichaUnid(RX.unidSel); }
+
+// ── Entrega das chaves (unidade pronta) ──
+function rxChavesCard(u, d) {
+  const doc = (tipo, campo, rot) => `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px;font-size:12px">
+      <b style="min-width:130px;color:var(--t2)">${rot}</b>
+      ${u[campo] ? `<a href="${rxEsc(u[campo])}" target="_blank" rel="noopener" class="tag tg" style="text-decoration:none">📄 abrir cópia</a>` : '<span style="color:var(--t3)">sem cópia</span>'}
+      <label class="mf" style="cursor:pointer">${u[campo] ? 'trocar arquivo' : '↑ enviar arquivo'}<input type="file" accept=".pdf,image/*" style="display:none" onchange="rxDocEnviar('${rxEsc(u.uid)}','${tipo}',this)"></label>
+      <span style="color:var(--t3)">ou link</span><input class="rx-in" id="rx-doc-${tipo}" style="width:220px" placeholder="cole o link do Drive" value="${rxEsc(u[campo] || '')}">
+      <button class="mf" onclick="rxDocLink('${rxEsc(u.uid)}','${campo}','rx-doc-${tipo}')">salvar link</button></div>`;
+  return `<div class="rx-rel" style="margin-bottom:18px"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+      <div class="drawer-title" style="margin:0">Entrega das chaves</div>
+      ${d.chaves ? `<span class="tag tg">🔑 chave entregue em ${rxDataBR(d.chaves)}</span>` : '<span class="tag tgray">chaves não entregues</span>'}</div>
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px;font-size:12px">
+      <b style="min-width:130px;color:var(--t2)">Data da entrega</b>
+      <input type="date" class="rx-in" id="rx-ch-data" value="${rxEsc(d.chaves)}" style="width:150px">
+      <button class="mf active" onclick="rxChavesSalvar('${rxEsc(u.uid)}')">salvar data</button>
+      ${d.chaves ? `<button class="mf" onclick="if(confirm('Apagar a data de entrega das chaves?'))rxSalvarUnid([{uid:'${rxEsc(u.uid)}',campos:{chaves_data:''}}],'Data das chaves apagada')">apagar</button>` : ''}
+    </div>
+    ${doc('vistoria', 'termo_vistoria', 'Termo de vistoria')}
+    ${doc('entrega', 'termo_entrega', 'Termo de entrega')}
+    <div style="font-size:11px;color:var(--t3);margin-top:8px">Os arquivos vão para o Google Drive da Zabaleta (pasta "Raio-X Zabaleta - Documentos das unidades") e ficam visíveis para os usuários do sistema.</div></div>`;
+}
+function rxChavesSalvar(uid) {
+  const v = document.getElementById('rx-ch-data').value;
+  if (!v) { rxToast('Informe a data da entrega das chaves.'); return; }
+  rxSalvarUnid([{ uid, campos: { chaves_data: v } }], 'Entrega das chaves registrada');
+}
+function rxDocLink(uid, campo, id) {
+  const v = document.getElementById(id).value.trim();
+  if (v && !/^https?:\/\//i.test(v)) { rxToast('Cole um link começando com https://'); return; }
+  rxSalvarUnid([{ uid, campos: { [campo]: v } }], v ? 'Link salvo' : 'Link removido');
+}
+async function rxDocEnviar(uid, tipo, input) {
+  const f = input.files && input.files[0]; if (!f) return;
+  if (f.size > 15 * 1024 * 1024) { rxToast('Arquivo maior que 15 MB.'); return; }
+  if (RX.demo) { rxToast('Entre com o Google para enviar arquivos.'); return; }
+  rxToast('Enviando ' + f.name + '…', 60000);
+  try {
+    const b64 = await new Promise((ok, err) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = err; r.readAsDataURL(f); });
+    const j = await rxPost({ acao: 'upload', uid, tipo, nome: f.name, mime: f.type || 'application/octet-stream', base64: b64 });
+    const u = rxUnidPorUid(uid);
+    if (u) { rxHistLocal(u.uid, u.empreendimento, u.unidade, j.campo, u[j.campo], j.link); u[j.campo] = j.link; }
+    rxToast((tipo === 'vistoria' ? 'Termo de vistoria' : 'Termo de entrega') + ' salvo no Drive');
+    rxRender();
+  } catch (e) { rxToast('⚠ ' + e.message, 7000); }
+}
 
 // ── Atendimentos e demandas ──
 const RX_SETORES = { pos_obra: { rot: 'Pós-obra', cor: '#1f9e8f' }, financeiro: { rot: 'Financeiro', cor: '#3b7fe0' }, engenharia: { rot: 'Engenharia', cor: '#8a5cd6' } };
