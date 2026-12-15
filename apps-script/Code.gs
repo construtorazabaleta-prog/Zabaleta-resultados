@@ -986,6 +986,24 @@ function cadastrarPilotoMiguelZabaleta() {
   log_(`Piloto Miguel Zabaleta: ${itens.length} unidade(s) incluída(s).`);
 }
 
+/** Zabaleta Office (ZO): 111 salas + 50 boxes do Quadro IV-B da NBR 12721 (24/03/2023). Pode rodar de novo sem duplicar. */
+function cadastrarZabaletaOffice() {
+  const emp = 'Zabaleta Office', quem = 'cadastro (NBR 12721)';
+  const t = tabela_(ABA.unidades, UNID_COLS.concat(UNID_MANUAIS));
+  const existe = new Set(t.dados.map(r => String(r[t.ix.uid])));
+  const itens = PILOTO_ZO.filter(p => !existe.has(p[0])).map(([uid, un, tipo, andar, ap, apc, at, fr]) => ({
+    uid, novo: true, campos: { empreendimento: emp, unidade: un, tipo, andar, area_privativa: ap,
+      area_privativa_coberta: apc, area_total: at, fracao_ideal: fr, situacao: 'disponível' },
+  }));
+  if (itens.length) editarUnidades_(itens, quem);
+  const te = tabela_(ABA.emps, EMP_COLS);
+  if (!te.dados.some(r => String(r[te.ix.empreendimento]) === emp))
+    editarEmpreendimento_(emp, { sigla: 'ZO', data_habite_se: '2026-04-30', observacoes: 'Rua Andrade Neves, 3418 · Pelotas/RS · 10 pavimentos, 111 salas e 50 boxes' }, quem);
+  const msg = `Zabaleta Office: ${itens.length} unidade(s) incluída(s).`;
+  Logger.log(msg); log_(msg); return msg;
+}
+const PILOTO_ZO = [["M-ZO-201","201","Sala",2,61.49,61.49,85.11,0.01418],["M-ZO-202","202","Sala",2,80.71,54.15,106.6,0.0154],["M-ZO-203","203","Sala",2,30.92,30.92,42.79,0.00713],["M-ZO-204","204","Sala",2,25.14,25.14,34.79,0.0058],["M-ZO-205","205","Sala",2,24.69,24.69,34.17,0.00569],["M-ZO-206","206","Sala",2,29.48,29.48,40.8,0.0068],["M-ZO-207","207","Sala",2,37.71,37.71,52.19,0.0087],["M-ZO-301","301","Sala",3,61.49,61.49,85.11,0.01418],["M-ZO-302","302","Sala",3,54.15,54.15,74.94,0.01249],["M-ZO-303","303","Sala",3,30.92,30.92,42.79,0.00713],["M-ZO-304","304","Sala",3,25.14,25.14,34.79,0.0058],["M-ZO-305","305","Sala",3,24.69,24.69,34.17,0.00569],["M-ZO-306","306","Sala",3,24.86,24.86,34.4,0.00573],["M-ZO-307","307","Sala",3,26.3,26.3,36.4,0.00606],["M-ZO-308","308","Sala",3,39.21,39.21,54.26,0.00904],["M-ZO-309","309","Sala",3,31.88,31.88,44.12,0.00735],["M-ZO-310","310","Sala",3,23.97,23.97,33.17,0.00553],["M-ZO-311","311","Sala",3,24.46,24.46,33.86,0.00564],["M-ZO-312","312","Sala",3,29.48,29.48,40.79,0.0068],["M-ZO-313","313","Sala",3,37.71,37.71,52.19,0.0087],["M-ZO-401","401","Sala",4,61.49,61.49,85.11,0.01418],["M-ZO-402","402","Sala",4,54.15,54.15,74.94,0.01249],["M-ZO-403","403","Sala",4,30.92,30.92,42.79,0.00713],["M-ZO-404","404","Sala",4,25.14,25.14,34.79,0.0058],["M-ZO-405","405","Sala",4,24.69,24.69,34.17,0.00569],["M-ZO-406","406","Sala",4,24.86,24.86,34.4,0.00573],["M-ZO-407","407","Sala",4,26.3,26.3,36.4,0.00606],["M-ZO-408","408","Sala",4,39.21,39.21,54.26,0.00904],["M-ZO-409","409","Sala",4,31.88,31.88,44.12,0.00735],["M-ZO-410","410","Sala",4,23.97,23.97,33.17,0.00553],["M-ZO-411","411","Sala",4,24.46,24.46,33.86,0.00564],["M-ZO-412","412","Sala",4,29.48,29.48,40.79,0.0068],["M-ZO-413","413","Sala",4,37.71,37.71,52.19,0.0087],["M-ZO-501","501","Sala",5,61.49,61.49,85.11,0.01418],["M-ZO-502","502","Sala",5,54.15,54.15,74.94,0.01249],["M-ZO-503","503","Sala",5,30.92,30.92,42.79,0.00713],["M-ZO-504","504","Sala",5,25.14,25.14,34.79,0.0058],["M-ZO-505","505","Sala",5,24.69,24.69,34.17,0.00569],["M-ZO-506","506","Sala",5,24.86,24.86,34.4,0.00573],["M-ZO-507","507","Sala",5,26.3,26.3,36.4,0.00606],["M-ZO-508","508","Sala",5,39.21,39.21,54.26,0.00904],["M-ZO-509","509","Sala",5,31.88,31.88,44.12,0.00735],["M-ZO-510","510","Sala",5,23.97,23.97,33.17,0.00553],["M-ZO-511","511","Sala",5,24.46,24.46,33.86,0.00564],["M-ZO-512","512","Sala",5,29.48,29.48,40.79,0.0068],["M-ZO-513","513","Sala",5,37.71,37.71,52.19,0.0087],["M-ZO-601","601","Sala",6,61.49,61.49,85.11,0.01418],["M-ZO-602","602","Sala",6,54.15,54.15,74.94,0.01249],["M-ZO-603","603","Sala",6,30.92,30.92,42.79,0.00713],["M-ZO-604","604","Sala",6,25.14,25.14,34.79,0.0058],["M-ZO-605","605","Sala",6,24.69,24.69,34.17,0.00569],["M-ZO-606","606","Sala",6,24.86,24.86,34.4,0.00573],["M-ZO-607","607","Sala",6,26.3,26.3,36.4,0.00606],["M-ZO-608","608","Sala",6,39.21,39.21,54.26,0.00904],["M-ZO-609","609","Sala",6,31.88,31.88,44.12,0.00735],["M-ZO-610","610","Sala",6,23.97,23.97,33.17,0.00553],["M-ZO-611","611","Sala",6,24.46,24.46,33.86,0.00564],["M-ZO-612","612","Sala",6,29.48,29.48,40.79,0.0068],["M-ZO-613","613","Sala",6,37.71,37.71,52.19,0.0087],["M-ZO-701","701","Sala",7,61.49,61.49,85.11,0.01418],["M-ZO-702","702","Sala",7,54.15,54.15,74.94,0.01249],["M-ZO-703","703","Sala",7,30.92,30.92,42.79,0.00713],["M-ZO-704","704","Sala",7,25.14,25.14,34.79,0.0058],["M-ZO-705","705","Sala",7,24.69,24.69,34.17,0.00569],["M-ZO-706","706","Sala",7,24.86,24.86,34.4,0.00573],["M-ZO-707","707","Sala",7,26.3,26.3,36.4,0.00606],["M-ZO-708","708","Sala",7,39.21,39.21,54.26,0.00904],["M-ZO-709","709","Sala",7,31.88,31.88,44.12,0.00735],["M-ZO-710","710","Sala",7,23.97,23.97,33.17,0.00553],["M-ZO-711","711","Sala",7,24.46,24.46,33.86,0.00564],["M-ZO-712","712","Sala",7,29.48,29.48,40.79,0.0068],["M-ZO-713","713","Sala",7,37.71,37.71,52.19,0.0087],["M-ZO-801","801","Sala",8,61.49,61.49,85.11,0.01418],["M-ZO-802","802","Sala",8,54.15,54.15,74.94,0.01249],["M-ZO-803","803","Sala",8,30.92,30.92,42.79,0.00713],["M-ZO-804","804","Sala",8,25.14,25.14,34.79,0.0058],["M-ZO-805","805","Sala",8,24.69,24.69,34.17,0.00569],["M-ZO-806","806","Sala",8,24.86,24.86,34.4,0.00573],["M-ZO-807","807","Sala",8,26.3,26.3,36.4,0.00606],["M-ZO-808","808","Sala",8,39.21,39.21,54.26,0.00904],["M-ZO-809","809","Sala",8,31.88,31.88,44.12,0.00735],["M-ZO-810","810","Sala",8,23.97,23.97,33.17,0.00553],["M-ZO-811","811","Sala",8,24.46,24.46,33.86,0.00564],["M-ZO-812","812","Sala",8,29.48,29.48,40.79,0.0068],["M-ZO-813","813","Sala",8,37.71,37.71,52.19,0.0087],["M-ZO-901","901","Sala",9,61.49,61.49,85.11,0.01418],["M-ZO-902","902","Sala",9,54.15,54.15,74.94,0.01249],["M-ZO-903","903","Sala",9,30.92,30.92,42.79,0.00713],["M-ZO-904","904","Sala",9,25.14,25.14,34.79,0.0058],["M-ZO-905","905","Sala",9,24.69,24.69,34.17,0.00569],["M-ZO-906","906","Sala",9,24.86,24.86,34.4,0.00573],["M-ZO-907","907","Sala",9,26.3,26.3,36.4,0.00606],["M-ZO-908","908","Sala",9,39.21,39.21,54.26,0.00904],["M-ZO-909","909","Sala",9,31.88,31.88,44.12,0.00735],["M-ZO-910","910","Sala",9,23.97,23.97,33.17,0.00553],["M-ZO-911","911","Sala",9,24.46,24.46,33.86,0.00564],["M-ZO-912","912","Sala",9,29.48,29.48,40.79,0.0068],["M-ZO-913","913","Sala",9,37.71,37.71,52.19,0.0087],["M-ZO-1001","1001","Sala",10,61.49,61.49,85.11,0.01418],["M-ZO-1002","1002","Sala",10,54.15,54.15,74.94,0.01249],["M-ZO-1003","1003","Sala",10,30.92,30.92,42.79,0.00713],["M-ZO-1004","1004","Sala",10,25.14,25.14,34.79,0.0058],["M-ZO-1005","1005","Sala",10,24.69,24.69,34.17,0.00569],["M-ZO-1006","1006","Sala",10,24.86,24.86,34.4,0.00573],["M-ZO-1007","1007","Sala",10,26.3,26.3,36.4,0.00606],["M-ZO-1008","1008","Sala",10,39.21,39.21,54.26,0.00904],["M-ZO-1009","1009","Sala",10,31.88,31.88,44.12,0.00735],["M-ZO-1010","1010","Sala",10,23.97,23.97,33.17,0.00553],["M-ZO-1011","1011","Sala",10,24.46,24.46,33.86,0.00564],["M-ZO-1012","1012","Sala",10,29.48,29.48,40.79,0.0068],["M-ZO-1013","1013","Sala",10,37.71,37.71,52.19,0.0087],["M-ZO-BOX-S01","Box S01","Box simples","",12.0,"",25.21,0.00244],["M-ZO-BOX-S02","Box S02","Box simples","",12.0,"",25.21,0.00244],["M-ZO-BOX-S03","Box S03","Box simples","",12.0,"",25.21,0.00244],["M-ZO-BOX-S04","Box S04","Box simples","",12.0,"",25.21,0.00244],["M-ZO-BOX-S05","Box S05","Box simples","",12.0,"",25.21,0.00244],["M-ZO-BOX-S06","Box S06","Box simples","",12.0,"",25.21,0.00244],["M-ZO-BOX-S07","Box S07","Box simples","",12.0,"",25.21,0.00244],["M-ZO-BOX-S08","Box S08","Box simples","",12.0,"",25.21,0.00244],["M-ZO-BOX-S09","Box S09","Box simples","",12.0,"",25.21,0.00244],["M-ZO-BOX-S10","Box S10","Box simples","",12.0,"",25.21,0.00244],["M-ZO-BOX-S11","Box S11","Box simples","",12.0,"",25.21,0.00244],["M-ZO-BOX-S12","Box S12","Box simples","",12.0,"",25.21,0.00244],["M-ZO-BOX-S13","Box S13","Box simples","",12.0,"",25.21,0.00244],["M-ZO-BOX-S14","Box S14","Box simples","",12.0,"",25.21,0.00244],["M-ZO-BOX-S15","Box S15","Box simples","",12.0,"",25.21,0.00244],["M-ZO-BOX-S16","Box S16","Box simples","",12.0,"",25.21,0.00244],["M-ZO-BOX-S17","Box S17","Box simples","",12.0,"",25.21,0.00244],["M-ZO-BOX-S18","Box S18","Box simples","",12.0,"",25.21,0.00244],["M-ZO-BOX-S19","Box S19","Box simples","",12.0,"",25.21,0.00244],["M-ZO-BOX-S20","Box S20","Box simples","",12.0,"",25.21,0.00244],["M-ZO-BOX-S21","Box S21","Box simples","",12.0,"",25.21,0.00244],["M-ZO-BOX-S22","Box S22","Box simples","",12.0,"",25.21,0.00244],["M-ZO-BOX-S23","Box S23","Box simples","",12.0,"",25.21,0.00244],["M-ZO-BOX-S24","Box S24","Box simples","",12.0,"",25.21,0.00244],["M-ZO-BOX-S25","Box S25","Box simples","",12.0,"",25.21,0.00244],["M-ZO-BOX-S26","Box S26","Box simples","",12.0,"",25.21,0.00244],["M-ZO-BOX-S27","Box S27","Box simples PCD","",28.24,"",59.33,0.00574],["M-ZO-BOX-D28","Box D28","Box duplo","",24.0,"",50.42,0.00488],["M-ZO-BOX-D29","Box D29","Box duplo","",24.0,"",50.42,0.00488],["M-ZO-BOX-S30","Box S30","Box simples","",12.0,"",25.21,0.00244],["M-ZO-BOX-S31","Box S31","Box simples","",12.0,"",25.21,0.00244],["M-ZO-BOX-S32","Box S32","Box simples PCD","",12.0,"",25.21,0.00244],["M-ZO-BOX-S33","Box S33","Box simples","",18.32,"",38.5,0.00372],["M-ZO-BOX-S34","Box S34","Box simples","",18.32,"",38.5,0.00372],["M-ZO-BOX-S35","Box S35","Box simples","",12.0,"",25.21,0.00244],["M-ZO-BOX-S36","Box S36","Box simples","",12.0,"",25.21,0.00244],["M-ZO-BOX-S37","Box S37","Box simples","",12.0,"",25.21,0.00244],["M-ZO-BOX-S38","Box S38","Box simples","",12.0,"",25.21,0.00244],["M-ZO-BOX-S39","Box S39","Box simples","",12.0,"",25.21,0.00244],["M-ZO-BOX-S40","Box S40","Box simples","",12.0,"",25.21,0.00244],["M-ZO-BOX-S41","Box S41","Box simples","",12.0,"",25.21,0.00244],["M-ZO-BOX-S42","Box S42","Box simples","",12.0,"",25.21,0.00244],["M-ZO-BOX-S43","Box S43","Box simples","",12.0,"",25.21,0.00244],["M-ZO-BOX-S44","Box S44","Box simples","",12.0,"",25.21,0.00244],["M-ZO-BOX-S45","Box S45","Box simples","",12.0,"",25.21,0.00244],["M-ZO-BOX-D46","Box D46","Box duplo PCD","",24.0,"",50.42,0.00488],["M-ZO-BOX-S47","Box S47","Box simples","",12.0,"",25.21,0.00244],["M-ZO-BOX-S48","Box S48","Box simples","",12.0,"",25.21,0.00244],["M-ZO-BOX-S49","Box S49","Box simples","",12.0,"",25.21,0.00244],["M-ZO-BOX-S50","Box S50","Box simples","",12.0,"",25.21,0.00244]];
+
 // ════════════════════════════════════════════════════════════════════════════
 // UTILITÁRIOS
 // ════════════════════════════════════════════════════════════════════════════
@@ -1093,16 +1111,36 @@ function editarAtendimentos_(ops, quem) {
  */
 function importarAdministrativoMZ() {
   if (typeof IMPORT_ADM_MZ === 'undefined') throw new Error('Cole os dados da importação (IMPORT_ADM_MZ) no fim do código antes de rodar.');
-  const QUEM = 'importação planilha administrativa MZ', MES_VMD = '2026-12';
+  return importarPlanilhaAdm_(IMPORT_ADM_MZ, 'Residencial Miguel Zabaleta', 'importação planilha administrativa MZ', 'adm. MZ');
+}
+function importarAdministrativoZO() {
+  if (typeof IMPORT_ADM_ZO === 'undefined') throw new Error('Cole os dados da importação (IMPORT_ADM_ZO) no fim do código antes de rodar.');
+  cadastrarZabaletaOffice();
+  return importarPlanilhaAdm_(IMPORT_ADM_ZO, 'Zabaleta Office', 'importação planilha administrativa Office', 'adm. ZO');
+}
+/**
+ * Atualiza as unidades de um empreendimento a partir da planilha administrativa. Pode rodar de novo sem duplicar nada.
+ *  - não troca "retirada de lucro"/"patrimônio construtora" por "vendida";
+ *  - observações e tags são somadas às que já existem; aniversário só entra se estiver vazio;
+ *  - VMD é lançado no histórico mensal (dez/2026);
+ *  - box: liga à sala/apto indicado (vincular_a) ou ao único apto/sala do mesmo cliente;
+ *  - linhas com novo:true (imóveis de dação) são criadas no empreendimento.
+ */
+function importarPlanilhaAdm_(dados, emp, QUEM, rotulo) {
+  const MES_VMD = '2026-12';
   const t = tabela_(ABA.unidades, UNID_COLS.concat(UNID_MANUAIS));
   const atual = {}; t.dados.forEach(r => { atual[String(r[t.ix.uid])] = r; });
   const g = (uid, k) => { const r = atual[uid]; return r && t.ix[k] !== undefined ? String(r[t.ix[k]] ?? '').trim() : ''; };
   const norm = x => String(x || '').toLowerCase().replace(/\s*-\s*confirmar$/, '').replace(/\s+/g, ' ').trim();
+  const isBox = d => /BOX-/.test(d.uid), isDac = d => /^M-DA-/.test(d.uid);
   const itens = [], vmd = [], avisos = [];
-  IMPORT_ADM_MZ.forEach(d => {
-    if (!atual[d.uid]) { avisos.push(d.unidade + ': não encontrada'); return; }
+  dados.forEach(d => {
+    const novo = !atual[d.uid];
+    if (novo && !d.novo) { avisos.push(d.unidade + ': não encontrada'); return; }
     const c = {};
+    if (novo) Object.assign(c, { empreendimento: emp, unidade: d.unidade, tipo: d.tipo || '' });
     ['cliente', 'contrato_data', 'financeiro_manual', 'escritura', 'matricula', 'inscricao_municipal', 'iptu', 'protocolo_vmd'].forEach(k => { if (d[k] !== undefined) c[k] = d[k]; });
+    if (d.rel_aniversario && !g(d.uid, 'rel_aniversario')) c.rel_aniversario = d.rel_aniversario;
     if (d.situacao) {
       const s = g(d.uid, 'situacao').toLowerCase();
       if (d.situacao === 'vendida' && ['retirada de lucro', 'patrimônio construtora'].includes(s)) avisos.push(d.unidade + ': mantida como ' + s);
@@ -1111,30 +1149,33 @@ function importarAdministrativoMZ() {
     if (d.observacoes) {
       const o = g(d.uid, 'observacoes');
       if (!o) c.observacoes = d.observacoes;
-      else if (o.indexOf(d.observacoes) < 0) c.observacoes = o + ' · [planilha adm. 12/2026] ' + d.observacoes;
+      else if (o.indexOf(d.observacoes) < 0) c.observacoes = o + ' · [planilha ' + rotulo + ' 12/2026] ' + d.observacoes;
     }
-    if (d.tags && d.tags.length) {
+    const tagsNovas = (d.tags || []).filter(x => !(isDac(d) && /^VMD/.test(x)));
+    if (tagsNovas.length) {
       const tg = g(d.uid, 'tags').split(',').map(x => x.trim()).filter(Boolean);
-      d.tags.forEach(x => { if (!tg.some(y => y.toLowerCase() === x.toLowerCase())) tg.push(x); });
+      tagsNovas.forEach(x => { if (!tg.some(y => y.toLowerCase() === x.toLowerCase())) tg.push(x); });
       c.tags = tg.join(', ');
     }
-    if (d.vmd_valor !== undefined) vmd.push({ uid: d.uid, mes: MES_VMD, valor: d.vmd_valor, obs: 'planilha administrativa' });
-    itens.push({ uid: d.uid, campos: c });
+    if (d.vmd_valor !== undefined && !isDac(d)) vmd.push({ uid: d.uid, mes: MES_VMD, valor: d.vmd_valor, obs: 'planilha administrativa' });
+    itens.push(Object.assign({ uid: d.uid, campos: c }, novo ? { novo: true } : {}));
   });
-  // vínculo box → apto pelo cliente
+  // vínculo box → unidade principal
   const porCli = {};
-  IMPORT_ADM_MZ.filter(d => !/BOX-/.test(d.uid) && d.cliente).forEach(d => { (porCli[norm(d.cliente)] = porCli[norm(d.cliente)] || []).push(d); });
+  dados.filter(d => !isBox(d) && !isDac(d) && d.cliente).forEach(d => { (porCli[norm(d.cliente)] = porCli[norm(d.cliente)] || []).push(d); });
   let vinc = 0;
-  IMPORT_ADM_MZ.filter(d => /BOX-/.test(d.uid) && d.cliente && !g(d.uid, 'vinculada_a')).forEach(d => {
+  dados.filter(d => isBox(d) && d.cliente && !g(d.uid, 'vinculada_a')).forEach(d => {
+    const it = itens.find(i => i.uid === d.uid); if (!it) return;
+    if (d.vincular_a) { it.campos.vinculada_a = d.vincular_a; vinc++; return; }
     const ap = porCli[norm(d.cliente)] || [];
-    if (ap.length === 1) { itens.find(i => i.uid === d.uid).campos.vinculada_a = ap[0].uid; vinc++; }
-    else if (ap.length > 1) avisos.push(d.unidade + ': cliente tem ' + ap.length + ' aptos (' + ap.map(a => a.unidade).join(', ') + '), vínculo não feito');
+    if (ap.length === 1) { it.campos.vinculada_a = ap[0].uid; vinc++; }
+    else if (ap.length > 1) avisos.push(d.unidade + ': cliente tem ' + ap.length + ' unidades (' + ap.map(a => a.unidade).join(', ') + '), vínculo não feito');
   });
   const r1 = editarUnidades_(itens, QUEM);
-  const r2 = vmd.length ? lancarVmd_(vmd, QUEM) : {};
-  const msg = `Unidades: ${itens.length} lidas, ${r1.alterados} campo(s) alterado(s), ${vinc} box(es) vinculado(s). VMD ${MES_VMD}: ${vmd.length} lançamento(s).`
+  if (vmd.length) lancarVmd_(vmd, QUEM);
+  const msg = `${emp}: ${itens.length} unidades lidas, ${itens.filter(i => i.novo).length} criada(s), ${r1.alterados} campo(s) alterado(s), ${vinc} box(es) vinculado(s). VMD ${MES_VMD}: ${vmd.length} lançamento(s).`
     + (r1.ignorados.length ? '\nIgnorados: ' + r1.ignorados.join('; ') : '') + (avisos.length ? '\nAvisos: ' + avisos.join('; ') : '');
-  Logger.log(msg); log_('Importação adm. MZ: ' + msg);
+  Logger.log(msg); log_('Importação ' + rotulo + ': ' + msg);
   return msg;
 }
 /** Aniversários da planilha administrativa → rel_aniversario (os dados ficam só no Apps Script, em IMPORT_ANIV_MZ). */
