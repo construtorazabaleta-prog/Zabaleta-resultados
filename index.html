@@ -1758,6 +1758,8 @@ td.c{text-align:center}
     <div class="card rx-kf" data-kf="tot" onclick="rxKF('tot')" title="Clique para filtrar a lista"><div class="klbl">Unidades (aptos, salas e lojas)</div><div class="kval" id="rx-u-k-tot">—</div><div class="ksub" id="rx-u-k-tot-s"></div></div>
     <div class="card green rx-kf" data-kf="vend" onclick="rxKF('vend')" title="Clique para filtrar a lista"><div class="klbl">Vendidas</div><div class="kval" id="rx-u-k-vend">—</div><div class="ksub" id="rx-u-k-vend-s"></div></div>
     <div class="card rx-kf" data-kf="est" onclick="rxKF('est')" title="Clique para filtrar a lista"><div class="klbl">Lançamento + estoque</div><div class="kval" id="rx-u-k-est">—</div><div class="ksub" id="rx-u-k-est-s"></div></div>
+    <div class="card rx-kf" data-kf="vgvl" onclick="rxKF('vgvl')" title="Soma dos valores de lançamento, convertidos em CUB na data de lançamento de cada empreendimento e mostrados em R$ pelo CUB atual. Clique para filtrar a lista"><div class="klbl">VGV de lançamento</div><div class="kval" id="rx-u-k-vgvl">—</div><div class="ksub" id="rx-u-k-vgvl-s" style="line-height:1.55"></div></div>
+    <div class="card green rx-kf" data-kf="vgvv" onclick="rxKF('vgvv')" title="Soma dos valores de venda, convertidos em CUB na data de cada contrato e mostrados em R$ pelo CUB atual. Clique para filtrar a lista"><div class="klbl">VGV vendido</div><div class="kval" id="rx-u-k-vgvv">—</div><div class="ksub" id="rx-u-k-vgvv-s" style="line-height:1.55"></div></div>
     <div class="card green rx-kf" data-kf="vest" onclick="rxKF('vest')" title="Clique para filtrar a lista"><div class="klbl">Valor do estoque</div><div class="kval" id="rx-u-k-vest">—</div><div class="ksub" id="rx-u-k-vest-s" style="line-height:1.55"></div></div>
     <div class="card rx-kf" data-kf="perm" onclick="rxKF('perm')" title="Clique para filtrar a lista"><div class="klbl">Permuta · Retir. lucro · Patrim.</div><div class="kval" id="rx-u-k-perm">—</div><div class="ksub" id="rx-u-k-perm-s"></div></div>
     <div class="card rx-kf" data-kf="ab" onclick="rxKF('ab')" title="Clique para filtrar a lista"><div class="klbl">A receber</div><div class="kval" id="rx-u-k-ab">—</div><div class="ksub" id="rx-u-k-ab-s"></div></div>
@@ -6066,6 +6068,8 @@ function rxRenderUnid() {
     vend: u => !rxIsBox(u) && Dk(u).com === 'vendida',
     est: u => !rxIsBox(u) && !rxIsDacao(u) && emEst(u),
     vest: u => emEst(u) && (!rxIsBox(u) || !u.vinculada_a),
+    vgvl: u => !rxIsDacao(u) && rxNum(u.valor_lancamento) > 0,
+    vgvv: u => !rxIsDacao(u) && Dk(u).com === 'vendida' && !(rxIsBox(u) && u.vinculada_a),
     perm: u => !rxIsBox(u) && ['permuta', 'retirada de lucro', 'patrimônio construtora'].includes(Dk(u).com),
     ab: u => Rk(u).nAb > 0,
     venc: u => Rk(u).venc > 0 || rxInadimplente(u, Rk(u)),
@@ -6074,7 +6078,7 @@ function rxRenderUnid() {
     tr: u => !rxIsBox(u) && Dk(u).transf === 'não transferida',
     dac: u => rxIsDacao(u),
   };
-  const KF_ROT = { tot: 'Unidades', vend: 'Vendidas', est: 'Lançamento + estoque', vest: 'Valor do estoque', perm: 'Permuta · retir. lucro · patrim.', ab: 'A receber',
+  const KF_ROT = { tot: 'Unidades', vend: 'Vendidas', est: 'Lançamento + estoque', vest: 'Valor do estoque', vgvl: 'Com valor de lançamento (VGV)', vgvv: 'Vendidas (VGV vendido)', perm: 'Permuta · retir. lucro · patrim.', ab: 'A receber',
     venc: 'Vencido / inadimplente', venc30: 'Vencido até 30 dias', venc60: 'Vencido 31 a 60 dias', venc90: 'Vencido 61 a 90 dias', venc90p: 'Vencido há mais de 90 dias', vmd: 'C/ VMD', tr: 'Não transferidas', dac: 'Imóveis de dação' };
   const kf = RX.kFiltro && KF[RX.kFiltro] ? RX.kFiltro : null;
   document.querySelectorAll('.rx-kf').forEach(c => c.classList.toggle('active', !!kf && (c.dataset.kf === kf || (c.dataset.kf === 'venc' && /^venc/.test(kf)))));
@@ -6130,6 +6134,45 @@ function rxRenderUnid() {
     const semValor = uEst.concat(bEst).filter(u => !tabAtual(u)).length;
     if (semValor) linhas.push(`<span style="color:var(--gold)">${semValor} sem valor de tabela</span>`);
     document.getElementById('rx-u-k-vest-s').innerHTML = linhas.join('<br>');
+  }
+  {
+    // VGV: cada valor vira CUB na sua data (lançamento do empreendimento / data do contrato) e é mostrado em R$ pelo CUB atual
+    const cubQ = (v, iso) => v && RX.cubMeses.length ? v / rxCubDe(String(iso || hoje).slice(0, 7)) : 0;
+    const atualR = q => q * (RX.cubAtual || 0);
+    const fmtR = q => RX.cubMeses.length ? 'R$ ' + (atualR(q) / 1e6).toFixed(2).replace('.', ',') + 'M' : '—';
+    const fmtC = q => Math.round(q).toLocaleString('pt-BR') + ' CUB';
+    const porEmp = (arr, q) => { const m = new Map(); arr.forEach(u => m.set(u.empreendimento, (m.get(u.empreendimento) || 0) + q(u))); return m; };
+    const base = todas.filter(u => !rxIsDacao(u));
+    // lançamento
+    const qL = u => cubQ(rxNum(u.valor_lancamento), lancDe(u));
+    const comL = base.filter(u => rxNum(u.valor_lancamento) > 0), semL = base.filter(u => !(rxNum(u.valor_lancamento) > 0));
+    const totL = comL.reduce((a, u) => a + qL(u), 0);
+    document.getElementById('rx-u-k-vgvl').textContent = fmtR(totL);
+    const mL = porEmp(comL, qL);
+    const lL = [`<b>${fmtC(totL)}</b> · ${comL.length} unidade(s)/box`].concat([...mL].sort((a, b) => b[1] - a[1]).map(([e, q]) => `${rxEsc(rxEmpCurto(e))}: <b>${fmtR(q)}</b> · ${fmtC(q)}`));
+    const semLU = semL.filter(u => !rxIsBox(u)).length, semLB = semL.length - semLU;
+    if (semL.length) lL.push(`<span style="color:var(--gold)">sem lançamento: ${semLU} unid.${semLB ? ' + ' + semLB + ' box' : ''}</span>`);
+    document.getElementById('rx-u-k-vgvl-s').innerHTML = lL.join('<br>');
+    // vendido (vendidas; boxes vinculados entram pelo valor do vínculo na data do contrato da unidade principal)
+    const vendV = base.filter(u => D(u).com === 'vendida' && !(rxIsBox(u) && u.vinculada_a));
+    let nEst = 0;
+    const qV = u => {
+      let q = 0; const dc = String(u.contrato_data || '').slice(0, 10);
+      if (rxNum(u.contrato_valor)) q = cubQ(rxNum(u.contrato_valor), dc || hoje);
+      else if (rxNum(u.valor_lancamento)) { q = qL(u); nEst++; }
+      rxBoxesDe(u.uid).forEach(b => { if (rxNum(b.valor_vinculo)) q += cubQ(rxNum(b.valor_vinculo), dc || hoje); });
+      return q;
+    };
+    const qVm = new Map(vendV.map(u => [u, qV(u)]));
+    const semV = vendV.filter(u => !qVm.get(u));
+    const totV = [...qVm.values()].reduce((a, q) => a + q, 0);
+    document.getElementById('rx-u-k-vgvv').textContent = fmtR(totV);
+    const mV = porEmp(vendV, u => qVm.get(u));
+    const lV = [`<b>${fmtC(totV)}</b>${totL ? ' · ' + Math.round(totV / totL * 100) + '% do VGV de lançamento' : ''}`]
+      .concat([...mV].sort((a, b) => b[1] - a[1]).map(([e, q]) => `${rxEsc(rxEmpCurto(e))}: <b>${fmtR(q)}</b> · ${fmtC(q)}`));
+    if (nEst) lV.push(`<span style="color:var(--gold)" title="Vendidas sem valor de venda no sistema: entram pelo valor de lançamento">${nEst} pelo valor de lançamento (sem valor de venda)</span>`);
+    if (semV.length) lV.push(`<span style="color:var(--gold)">${semV.length} vendida(s) sem valor</span>`);
+    document.getElementById('rx-u-k-vgvv-s').innerHTML = lV.join('<br>');
   }
   const nC = c => perm.filter(u => D(u).com === c).length;
   set('rx-u-k-perm', perm.length, `${nC('permuta')} permuta · ${nC('retirada de lucro')} retir. · ${nC('patrimônio construtora')} patrim.`);
