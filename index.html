@@ -5608,7 +5608,17 @@ function rxFatorIgpm(de, ate, juros) {
   for (let m = de; m < ate; m = rxAddMes(m, 1)) { const i = (RX.idx && RX.idx[m] && RX.idx[m].igpm) || 0; f *= (1 + i / 100) * (juros ? 1.01 : 1); }
   return f;
 }
-function rxFatorIncc(de, ate) { return RX.cubMeses.length ? rxCubDe(ate) / rxCubDe(de) : 1; }
+/** INCC acumulado de `de` até `ate` (meses aaaa-mm): multiplica o INCC-M de cada mês depois de `de` até `ate`,
+ *  como na planilha de preços (o valor do mês M = mês anterior × (1 + INCC de M)). Mês ainda sem índice publicado conta 0.
+ *  Sem a série de índices carregada, cai na variação do CUB. */
+function rxFatorIncc(de, ate) {
+  if (!de || !ate || ate <= de) return 1;
+  const temIdx = RX.idx && Object.values(RX.idx).some(x => x && x.incc !== null && x.incc !== undefined);
+  if (!temIdx) return RX.cubMeses.length ? rxCubDe(ate) / rxCubDe(de) : 1;
+  let f = 1;
+  for (let m = rxAddMes(de, 1); m <= ate; m = rxAddMes(m, 1)) { const i = RX.idx[m] && RX.idx[m].incc; f *= 1 + (i || 0) / 100; }
+  return f;
+}
 /** Fator para levar um valor do mês-base até o mês-alvo, conforme o índice da parcela. */
 function rxFatorCorrecao(indice, base, alvo, entrega) {
   if (!base || !alvo || alvo <= base || indice === 'nenhum') return 1;
@@ -5624,6 +5634,12 @@ function rxLancInc(u) {
   const v = rxNum(u.valor_lancamento); if (!v) return 0;
   const hoje = rxIso(new Date()), e = RX.emps[u.empreendimento] || {}, dl = String(e.data_lancamento || '').slice(0, 7) || hoje.slice(0, 7);
   return v * rxFatorIncc(dl, hoje.slice(0, 7));
+}
+/** Célula "lançamento + INCC"; avisa quando o empreendimento não tem data de lançamento (aí não há correção). */
+function rxLancIncTd(u, conv) {
+  const li = rxLancInc(u); if (!li) return '<td class="r">—</td>';
+  const semData = !String((RX.emps[u.empreendimento] || {}).data_lancamento || '').trim();
+  return `<td class="r">${rxFmtFull(conv(li))}${semData ? '<br><span class="am" style="font-size:10px" title="Cadastre a data de lançamento do empreendimento para corrigir pelo INCC">sem data de lançamento</span>' : ''}</td>`;
 }
 /** Célula "diferença da tabela sobre lançamento + INCC" (R$ e %). */
 function rxDifIncTd(u, conv) {
@@ -6242,7 +6258,7 @@ function rxRenderUnid() {
         return u.cliente ? `<span class="${cls}"${tt ? ` title="${tt}"` : ''}>${rxEsc(u.cliente)}${dm ? ` <span class="rx-nbadge" title="${tt}">${dm}</span>` : ''}</span>` : '<span style="color:var(--t3)">—</span>'; })()}</td>`
       + `<td class="r">${rxNum(u.valor_lancamento) ? rxFmtFull(rxConv(rxNum(u.valor_lancamento), lancDe(u))) : '—'}</td>`
       + `<td class="r">${rxNum(u.valor_tabela) ? rxFmtFull(rxConv(rxNum(u.valor_tabela), hoje)) + rxValorizTag(u) : '—'}</td>`
-      + `<td class="r">${rxLancInc(u) ? rxFmtFull(rxConv(rxLancInc(u), hoje)) : '—'}</td>` + rxDifIncTd(u, v => rxConv(v, hoje))
+      + rxLancIncTd(u, v => rxConv(v, hoje)) + rxDifIncTd(u, v => rxConv(v, hoje))
       + `<td class="r">${rxNum(u.contrato_valor) ? rxFmtFull(rxConv(rxNum(u.contrato_valor), String(u.contrato_data || '').slice(0, 10) || hoje)) : '—'}</td>`
       + `<td class="r">${res.ab ? rxFmtFull(res.ab) : '—'}</td><td class="r ${res.venc ? 'dn' : ''}">${res.venc ? rxFmtFull(res.venc) : '—'}</td><td class="r ${rxNum(u.vmd_valor) ? 'dn' : ''}">${rxNum(u.vmd_valor) ? rxFmtFull(rxConv(rxNum(u.vmd_valor), hoje)) : '—'}</td></tr>`;
   }).join('') + (ordenada.length > MAX ? `<tr><td colspan="15" style="color:var(--t3)">Mostrando ${MAX} de ${ordenada.length}. Use os filtros.</td></tr>` : '')
@@ -6576,7 +6592,7 @@ function rxRenderEstoque() {
     const v = rxValoriz(u), t = tab(u), a = rxNum(u.area_privativa);
     return `<tr style="cursor:pointer" onclick="rxAbrirUnid('${rxEsc(u.uid)}')"><td>${rxEsc(u.empreendimento)}</td><td><b style="color:var(--t)">${rxEsc(u.unidade)}</b>${rxIsDacao(u) ? ' <span class="tag ty">dação</span>' : ''}</td><td style="color:var(--t3)">${rxEsc(u.tipo)}</td>
       <td class="r">${a ? a.toLocaleString('pt-BR', { maximumFractionDigits: 2 }) + ' m²' : '—'}</td><td class="r">${t ? rxFmtFull(conv(t)) + (rxNum(u.valor_tabela) ? '' : ' <span style="color:var(--t3);font-size:10px">(lanç.)</span>') : '<span class="am">sem valor</span>'}</td>
-      <td class="r">${rxLancInc(u) ? rxFmtFull(conv(rxLancInc(u))) : '—'}</td>${rxDifIncTd(u, conv)}
+      ${rxLancIncTd(u, conv)}${rxDifIncTd(u, conv)}
       <td class="r">${t && a ? rxFmtFull(conv(t / a)) : '—'}</td><td class="r ${v ? (v.nom >= 0 ? 'up' : 'dn') : ''}">${v ? rxPct(v.nom) : '—'}</td><td class="r">${meses === null ? '—' : meses}</td>
       <td class="r">${rxNum(u.vmd_valor) ? rxFmtFull(conv(rxNum(u.vmd_valor))) : '—'}</td></tr>`;
   }).join('') || '<tr><td colspan="11" style="color:var(--t3)">Nenhuma unidade em estoque.</td></tr>';
@@ -6682,7 +6698,7 @@ function rxMesesEntre(a, b) {
 /** sugestões de preço para a unidade voltar ao estoque */
 function rxDistratoOpcoes(u) {
   const hoje = rxIso(new Date()).slice(0, 7), ops = [];
-  const inc = (v, de) => RX.cubMeses.length && de ? v * rxCubDe(hoje) / rxCubDe(de) : v;
+  const inc = (v, de) => de ? v * rxFatorIncc(String(de).slice(0, 7), String(hoje).slice(0, 7)) : v;
   const lanc = String((RX.emps[u.empreendimento] || {}).data_lancamento || '').slice(0, 7);
   if (rxNum(u.valor_lancamento)) ops.push({ k: 'lanc', rot: 'Valor de lançamento + INCC' + (lanc ? ` (${rxMesLbl(lanc)} → ${rxMesLbl(hoje)})` : ''), v: Math.round(inc(rxNum(u.valor_lancamento), lanc) * 100) / 100 });
   const cd = String(u.contrato_data || '').slice(0, 7);

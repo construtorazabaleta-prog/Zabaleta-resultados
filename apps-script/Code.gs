@@ -1030,6 +1030,17 @@ function definirValoresLancamento() {
     (difTab.length ? ` Tabela diferente da planilha (mantida a do sistema): ${difTab.join(' | ')}` : '');
   Logger.log(msg); log_(msg.slice(0, 500)); return msg;
 }
+/** Datas de lançamento tiradas da planilha "Tabela de Preços ao INCC" (o mês de lançamento é o anterior à 1ª correção):
+ *  MZ: 1ª correção out/2021 -> lançamento set/2021 · Office: 1ª correção mai/2023 -> lançamento abr/2023. Só grava se estiver vazia. */
+function definirDatasLancamento() {
+  const t = tabela_(ABA.emps, EMP_COLS);
+  const atual = Object.fromEntries(t.dados.map(r => [String(r[t.ix.empreendimento]), r[t.ix.data_lancamento]]));
+  const datas = { 'Residencial Miguel Zabaleta': '2021-09-01', 'Zabaleta Office': '2023-04-01' };
+  const feitos = [];
+  Object.keys(datas).forEach(e => { if (!atual[e]) { editarEmpreendimento_(e, { data_lancamento: datas[e] }, 'tabela de preços ao INCC'); feitos.push(e + ' ' + datas[e]); } });
+  const msg = 'Datas de lançamento gravadas: ' + (feitos.join(' · ') || 'nenhuma (já estavam preenchidas)'); Logger.log(msg); return msg;
+}
+
 /** Lista, uma por linha no log, as unidades em estoque cujo valor de tabela difere da planilha de preços ao INCC. */
 function listarDiferencasTabela() {
   const t = tabela_(ABA.unidades, UNID_COLS.concat(UNID_MANUAIS));
