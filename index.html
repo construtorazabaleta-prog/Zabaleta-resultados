@@ -1755,7 +1755,7 @@ td.c{text-align:center}
   <div id="rx-toast"></div>
 
   <div class="krow" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">
-    <div class="card rx-kf" data-kf="tot" onclick="rxKF('tot')" title="Clique para filtrar a lista"><div class="klbl">Unidades (aptos e salas)</div><div class="kval" id="rx-u-k-tot">—</div><div class="ksub" id="rx-u-k-tot-s"></div></div>
+    <div class="card rx-kf" data-kf="tot" onclick="rxKF('tot')" title="Clique para filtrar a lista"><div class="klbl">Unidades (aptos, salas e lojas)</div><div class="kval" id="rx-u-k-tot">—</div><div class="ksub" id="rx-u-k-tot-s"></div></div>
     <div class="card green rx-kf" data-kf="vend" onclick="rxKF('vend')" title="Clique para filtrar a lista"><div class="klbl">Vendidas</div><div class="kval" id="rx-u-k-vend">—</div><div class="ksub" id="rx-u-k-vend-s"></div></div>
     <div class="card rx-kf" data-kf="est" onclick="rxKF('est')" title="Clique para filtrar a lista"><div class="klbl">Lançamento + estoque</div><div class="kval" id="rx-u-k-est">—</div><div class="ksub" id="rx-u-k-est-s"></div></div>
     <div class="card green rx-kf" data-kf="vest" onclick="rxKF('vest')" title="Clique para filtrar a lista"><div class="klbl">Valor do estoque</div><div class="kval" id="rx-u-k-vest">—</div><div class="ksub" id="rx-u-k-vest-s" style="line-height:1.55"></div></div>
@@ -6088,7 +6088,8 @@ function rxRenderUnid() {
   const ntr = lista.filter(u => D(u).transf === 'não transferida');
   const nAp = lista.filter(u => /apart/i.test(u.tipo)).length, nBox = lista.filter(u => /box|vaga/i.test(u.tipo)).length;
   const nSala = lista.filter(u => /sala|loja|comerc/i.test(u.tipo)).length, nAcc = todas.filter(rxIsBox).length;
-  set('rx-u-k-tot', lista.length, [nAp ? nAp + ' apto(s)' : '', nSala ? nSala + ' sala(s)' : '', nAcc ? `+ ${nAcc} vaga(s)/box` : ''].filter(Boolean).join(' · ') || `${new Set(lista.map(u => u.empreendimento)).size} empreendimento(s)`);
+  const nLoja = lista.filter(u => /loja/i.test(u.tipo)).length;
+  set('rx-u-k-tot', lista.length, [nAp ? nAp + ' apto(s)' : '', nSala ? nSala + ' sala(s)' : '', nLoja ? nLoja + ' loja(s)' : '', nAcc ? `+ ${nAcc} vaga(s)/box` : ''].filter(Boolean).join(' · ') || `${new Set(lista.map(u => u.empreendimento)).size} empreendimento(s)`);
   const vendTodas = todas.filter(u => D(u).com === 'vendida' && rxNum(u.contrato_valor));
   set('rx-u-k-vend', vend.length, `${lista.length ? Math.round(vend.length / lista.length * 100) : 0}% · ${rxFmt(soma(vendTodas, u => rxConv(rxNum(u.contrato_valor), String(u.contrato_data || '').slice(0, 10) || hoje)) + soma(todas.filter(b => rxIsBox(b) && b.vinculada_a), b => rxConv(rxNum(b.valor_vinculo), hoje)))}`);
   const nLanc = est.filter(u => D(u).com === 'em lançamento').length;
