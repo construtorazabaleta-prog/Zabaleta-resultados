@@ -1711,7 +1711,10 @@ td.c{text-align:center}
   .rx-kcard .km{display:flex;gap:8px;flex-wrap:wrap;color:var(--t3);font-size:10.5px}
   .rx-kcard .kb{display:flex;gap:4px;margin-top:7px}.rx-kcard .kb .mf{padding:2px 7px;font-size:10px}
   .rx-stag{display:inline-block;padding:1px 6px;border-radius:3px;font-size:9.5px;font-weight:700;letter-spacing:.3px;text-transform:uppercase;color:#fff;background:var(--sc)}
-  .rx-cli-dem{color:#e8913a !important;font-weight:600}.rx-cli-inad{color:#e5484d !important;font-weight:600}
+  .rx-cli-dem{color:#e8913a !important;font-weight:600}
+  tr.rx-row-dem>td{background:rgba(232,145,58,.16)}tr.rx-row-dem>td:first-child{box-shadow:inset 5px 0 0 #e8913a}
+  tr.rx-row-inad>td{background:rgba(229,72,77,.16)}tr.rx-row-inad>td:first-child{box-shadow:inset 5px 0 0 #e5484d}
+  tr.rx-row-dem:hover>td{background:rgba(232,145,58,.26)}tr.rx-row-inad:hover>td{background:rgba(229,72,77,.26)}.rx-cli-inad{color:#e5484d !important;font-weight:600}
   .rx-rel{background:var(--bg3);border:1px solid var(--b);border-radius:8px;padding:14px;margin-bottom:0}
   .rx-rel .rx-ro{margin-bottom:6px}
   .rx-aniv{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:10px;background:rgba(212,175,55,.16);color:var(--gold);font-size:10.5px}
@@ -6022,11 +6025,12 @@ function rxRenderUnid() {
   }
 
   const MAX = 400, num2 = v => rxNum(v) ? rxNum(v).toLocaleString('pt-BR', { maximumFractionDigits: 2 }) : '—';
-  document.getElementById('rx-u-sub').innerHTML = `${principais.length} unidade(s)${accs.length ? ` + ${accs.length} vaga(s)/box` : ''} · marque as caixas para alterar várias de uma vez · clique na linha para abrir a ficha · cliente <b class="rx-cli-dem">laranja</b> = solicitação em aberto · <b class="rx-cli-inad">vermelho</b> = inadimplente`;
+  document.getElementById('rx-u-sub').innerHTML = `${principais.length} unidade(s)${accs.length ? ` + ${accs.length} vaga(s)/box` : ''} · marque as caixas para alterar várias de uma vez · clique na linha para abrir a ficha · linha <b class="rx-cli-dem">laranja</b> = solicitação em aberto · <b class="rx-cli-inad">vermelha</b> = inadimplente`;
   document.getElementById('rx-t-unid').innerHTML = ordenada.length ? ordenada.slice(0, MAX).map(u => {
     const { res, d } = info.get(u), uid = String(u.uid), sel = RX.sel.has(uid);
     const cls = rxIsBox(u) ? ' class="rx-acc' + (u.vinculada_a && principais.some(p => String(p.uid) === String(u.vinculada_a)) ? ' rx-sub' : '') + '"' : '';
-    return `<tr${cls} style="cursor:pointer${RX.unidSel === uid ? ';background:var(--red3)' : ''}" data-uid="${rxEsc(uid)}" onclick="rxAbrirUnid(this.dataset.uid)">`
+    const corLinha = rxInadimplente(u, res) ? 'rx-row-inad' : rxDemAbertas(u).length ? 'rx-row-dem' : '';
+    return `<tr${cls.replace(/^ class="/, ' class="' + corLinha + ' ') || (corLinha ? ` class="${corLinha}"` : '')} style="cursor:pointer${RX.unidSel === uid ? ';background:var(--red3)' : ''}" data-uid="${rxEsc(uid)}" onclick="rxAbrirUnid(this.dataset.uid)">`
       + `<td onclick="event.stopPropagation()"><input type="checkbox" class="rx-ck" ${sel ? 'checked' : ''} onclick="rxSelUma(this.closest('tr').dataset.uid, this.checked, event)"></td>`
       + `<td>${rxEsc(u.empreendimento)}</td><td><b style="color:var(--t)">${rxEsc(u.unidade)}</b>${rxIsBox(u) && u.vinculada_a ? ` <span class="tag tb" title="Vinculado">→ ${rxEsc(rxUnidRot(u.vinculada_a))}</span>` : ''}${rxIsDacao(u) ? ` <span class="tag ty">dação${u.origem_dacao ? ' ← ' + rxEsc(rxUnidRot(u.origem_dacao)) : ''}</span>` : ''}${!rxIsBox(u) && !rxIsDacao(u) && rxDacoesDe(u.uid).length ? ` <span class="tag ty">+${rxDacoesDe(u.uid).length} dação</span>` : ''}${!rxIsBox(u) && rxBoxesDe(u.uid).length ? ` <span class="tag tgray" title="${rxEsc(rxBoxesDe(u.uid).map(b => b.unidade).join(', '))}">+${rxBoxesDe(u.uid).length} box</span>` : ''}</td><td style="color:var(--t3)">${rxEsc(u.tipo)}</td>`
       + `<td class="r">${u.area_privativa ? num2(u.area_privativa) + ' m²' : '—'}</td><td>${rxDimsTags(d, res)}</td><td>${(() => { const ina = rxInadimplente(u, res), dm = rxDemAbertas(u).length;
