@@ -6194,7 +6194,7 @@ function rxRenderUnid() {
   set('rx-u-k-dac', dacoes.length, dacoes.length ? `${dEst.length} em estoque · ${rxFmt(soma(dEst, u => rxNum(u.valor_dacao)))} · custo ${rxFmt(soma(dEst, u => rxNum(u.custo_mensal)))}/mês` : 'nenhum imóvel recebido');
   }
 
-  const MAX = 400, num2 = v => rxNum(v) ? rxNum(v).toLocaleString('pt-BR', { maximumFractionDigits: 2 }) : '—';
+  const MAX = Infinity, num2 = v => rxNum(v) ? rxNum(v).toLocaleString('pt-BR', { maximumFractionDigits: 2 }) : '—';
   document.getElementById('rx-u-sub').innerHTML = (kf ? `<span class="tag ty" style="cursor:pointer;margin-right:6px" onclick="rxKF(null)" title="Tirar o filtro">Filtro: ${rxEsc(KF_ROT[kf])} ✕</span>` : '') + `${principais.length} unidade(s)${accs.length ? ` + ${accs.length} vaga(s)/box` : ''} · marque as caixas para alterar várias de uma vez · clique na linha para abrir a ficha · linha <b class="rx-cli-dem">laranja</b> = solicitação em aberto · <b class="rx-cli-inad">vermelha</b> = inadimplente`;
   document.getElementById('rx-t-unid').innerHTML = ordenada.length ? ordenada.slice(0, MAX).map(u => {
     const { res, d } = info.get(u), uid = String(u.uid), sel = RX.sel.has(uid);
