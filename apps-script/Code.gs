@@ -1038,7 +1038,7 @@ function definirDatasLancamento() {
   const datas = { 'Residencial Miguel Zabaleta': '2021-09-01', 'Zabaleta Office': '2023-04-01' };
   const feitos = [];
   Object.keys(datas).forEach(e => { if (!atual[e]) { editarEmpreendimento_(e, { data_lancamento: datas[e] }, 'tabela de preços ao INCC'); feitos.push(e + ' ' + datas[e]); } });
-  const msg = 'Datas de lançamento gravadas: ' + (feitos.join(' · ') || 'nenhuma (já estavam preenchidas)'); Logger.log(msg); return msg;
+  const msg = 'Datas de lançamento gravadas: ' + (feitos.join(' · ') || 'nenhuma (já estavam preenchidas)') + ' | Atuais: ' + Object.keys(atual).map(e => e + ' = ' + (atual[e] || 'vazia')).join(' · '); Logger.log(msg); return msg;
 }
 
 /** Lista, uma por linha no log, as unidades em estoque cujo valor de tabela difere da planilha de preços ao INCC. */
