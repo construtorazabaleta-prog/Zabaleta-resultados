@@ -1807,7 +1807,7 @@ td.c{text-align:center}
     <div class="tw"><table><thead><tr>
       <th style="width:26px"><input type="checkbox" class="rx-ck" id="rx-u-ckall" onclick="rxSelTodas(this.checked)" title="Selecionar todas as filtradas"></th>
       <th>Empreend.</th><th>Unidade</th><th>Tipo</th><th style="text-align:right">Área priv.</th><th>Classificação</th><th>Cliente</th>
-      <th style="text-align:right">Lançamento</th><th style="text-align:right">Tabela atual</th><th style="text-align:right">Venda</th><th style="text-align:right">A receber</th><th style="text-align:right">Vencido</th><th style="text-align:right">VMD</th>
+      <th style="text-align:right">Lançamento</th><th style="text-align:right">Tabela atual</th><th style="text-align:right" title="Valor de lançamento corrigido pelo INCC até hoje">Lanç. + INCC</th><th style="text-align:right" title="Tabela atual menos lançamento + INCC">Tabela − INCC</th><th style="text-align:right">Venda</th><th style="text-align:right">A receber</th><th style="text-align:right">Vencido</th><th style="text-align:right">VMD</th>
     </tr></thead><tbody id="rx-t-unid"></tbody></table></div></div>
 </div>
 
@@ -1841,9 +1841,9 @@ td.c{text-align:center}
   </div>
   <div class="rx-demo" id="rx-e-aviso" style="display:none"></div>
   <div class="rx-box"><h4>Por empreendimento</h4><div class="sub">Estoque = unidades disponíveis (em lançamento ou estoque). Valor pela tabela atual; sem tabela, usa o valor de lançamento.</div>
-    <div class="tw"><table><thead><tr><th>Empreendimento</th><th style="text-align:right">Em lançamento</th><th style="text-align:right">Estoque</th><th style="text-align:right">Valor de tabela</th><th style="text-align:right">R$/m²</th><th style="text-align:right">Valorização</th><th style="text-align:right">VMD</th><th style="text-align:right">Boxes livres</th><th style="text-align:right">Sem tabela</th></tr></thead><tbody id="rx-t-est-emp"></tbody></table></div></div>
+    <div class="tw"><table><thead><tr><th>Empreendimento</th><th style="text-align:right">Em lançamento</th><th style="text-align:right">Estoque</th><th style="text-align:right">Valor de tabela</th><th style="text-align:right" title="Unidades com lançamento e tabela: lançamento + INCC e diferença da tabela">Lanç. + INCC · dif.</th><th style="text-align:right">R$/m²</th><th style="text-align:right">Valorização</th><th style="text-align:right">VMD</th><th style="text-align:right">Boxes livres</th><th style="text-align:right">Sem tabela</th></tr></thead><tbody id="rx-t-est-emp"></tbody></table></div></div>
   <div class="rx-box"><h4>Unidades em estoque</h4><div class="sub">Clique para abrir a ficha.</div>
-    <div class="tw"><table><thead><tr><th>Empreendimento</th><th>Unidade</th><th>Tipo</th><th style="text-align:right">Área</th><th style="text-align:right">Tabela</th><th style="text-align:right">R$/m²</th><th style="text-align:right">Valorização</th><th style="text-align:right">Meses no estoque</th><th style="text-align:right">VMD</th></tr></thead><tbody id="rx-t-est"></tbody></table></div></div>
+    <div class="tw"><table><thead><tr><th>Empreendimento</th><th>Unidade</th><th>Tipo</th><th style="text-align:right">Área</th><th style="text-align:right">Tabela</th><th style="text-align:right" title="Valor de lançamento corrigido pelo INCC até hoje">Lanç. + INCC</th><th style="text-align:right" title="Tabela atual menos lançamento + INCC">Tabela − INCC</th><th style="text-align:right">R$/m²</th><th style="text-align:right">Valorização</th><th style="text-align:right">Meses no estoque</th><th style="text-align:right">VMD</th></tr></thead><tbody id="rx-t-est"></tbody></table></div></div>
 </div>
 <div id="rx-sec-dem" style="display:none">
   <div class="rx-filtros" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
@@ -5619,6 +5619,19 @@ function rxFatorCorrecao(indice, base, alvo, entrega) {
   const corte = entrega > base ? entrega : base;
   return (corte > base ? rxFatorIncc(base, corte) : 1) * rxFatorIgpm(corte, alvo, true); // depois da entrega
 }
+/** Valor de lançamento corrigido pelo INCC do mês de lançamento do empreendimento até o mês atual (0 se não tem lançamento). */
+function rxLancInc(u) {
+  const v = rxNum(u.valor_lancamento); if (!v) return 0;
+  const hoje = rxIso(new Date()), e = RX.emps[u.empreendimento] || {}, dl = String(e.data_lancamento || '').slice(0, 7) || hoje.slice(0, 7);
+  return v * rxFatorIncc(dl, hoje.slice(0, 7));
+}
+/** Célula "diferença da tabela sobre lançamento + INCC" (R$ e %). */
+function rxDifIncTd(u, conv) {
+  const li = rxLancInc(u), t = rxNum(u.valor_tabela);
+  if (!li || !t) return '<td class="r" style="color:var(--t3)">—</td>';
+  const d = t - li, pc = (t / li - 1) * 100;
+  return `<td class="r ${d >= 0 ? 'up' : 'dn'}" title="Tabela ${rxFmtFull(conv(t))} − lançamento + INCC ${rxFmtFull(conv(li))}">${d >= 0 ? '+' : '−'}${rxFmtFull(Math.abs(conv(d))).replace('-', '')} <span style="font-size:10px;opacity:.8">${pc >= 0 ? '+' : ''}${pc.toFixed(1).replace('.', ',')}%</span></td>`;
+}
 function rxCorrigida(p, alvoMes) { return rxNum(p.valor) * rxFatorCorrecao(p.indice || 'padrao', p.base, alvoMes, p.entrega); }
 function rxRebuildRows() {
   const porUid = {}; RX.unidades.forEach(u => { porUid[String(u.uid)] = u; });
@@ -6229,10 +6242,11 @@ function rxRenderUnid() {
         return u.cliente ? `<span class="${cls}"${tt ? ` title="${tt}"` : ''}>${rxEsc(u.cliente)}${dm ? ` <span class="rx-nbadge" title="${tt}">${dm}</span>` : ''}</span>` : '<span style="color:var(--t3)">—</span>'; })()}</td>`
       + `<td class="r">${rxNum(u.valor_lancamento) ? rxFmtFull(rxConv(rxNum(u.valor_lancamento), lancDe(u))) : '—'}</td>`
       + `<td class="r">${rxNum(u.valor_tabela) ? rxFmtFull(rxConv(rxNum(u.valor_tabela), hoje)) + rxValorizTag(u) : '—'}</td>`
+      + `<td class="r">${rxLancInc(u) ? rxFmtFull(rxConv(rxLancInc(u), hoje)) : '—'}</td>` + rxDifIncTd(u, v => rxConv(v, hoje))
       + `<td class="r">${rxNum(u.contrato_valor) ? rxFmtFull(rxConv(rxNum(u.contrato_valor), String(u.contrato_data || '').slice(0, 10) || hoje)) : '—'}</td>`
       + `<td class="r">${res.ab ? rxFmtFull(res.ab) : '—'}</td><td class="r ${res.venc ? 'dn' : ''}">${res.venc ? rxFmtFull(res.venc) : '—'}</td><td class="r ${rxNum(u.vmd_valor) ? 'dn' : ''}">${rxNum(u.vmd_valor) ? rxFmtFull(rxConv(rxNum(u.vmd_valor), hoje)) : '—'}</td></tr>`;
-  }).join('') + (ordenada.length > MAX ? `<tr><td colspan="13" style="color:var(--t3)">Mostrando ${MAX} de ${ordenada.length}. Use os filtros.</td></tr>` : '')
-    : `<tr><td colspan="13" style="color:var(--t3)">${RX.unidades.length ? 'Nenhuma unidade com esses filtros.' : 'Nenhuma unidade cadastrada.'}</td></tr>`;
+  }).join('') + (ordenada.length > MAX ? `<tr><td colspan="15" style="color:var(--t3)">Mostrando ${MAX} de ${ordenada.length}. Use os filtros.</td></tr>` : '')
+    : `<tr><td colspan="15" style="color:var(--t3)">${RX.unidades.length ? 'Nenhuma unidade com esses filtros.' : 'Nenhuma unidade cadastrada.'}</td></tr>`;
   rxRenderBulk();
   if (RX.unidSel !== null) rxFichaUnid(RX.unidSel);
 }
@@ -6549,10 +6563,12 @@ function rxRenderEstoque() {
     const l = est.filter(u => u.empreendimento === e), ca = l.filter(u => rxNum(u.area_privativa) && tab(u));
     const vv = l.map(rxValoriz).filter(Boolean), bl = boxesLivres.filter(u => u.empreendimento === e);
     return `<tr><td style="color:var(--t)">${rxEsc(e)}</td><td class="r">${l.filter(u => rxDims(u, hoje).com === 'em lançamento').length}</td><td class="r">${l.filter(u => rxDims(u, hoje).com === 'estoque').length}</td>
-      <td class="r">${rxFmtFull(conv(soma(l, tab)))}</td><td class="r">${ca.length ? rxFmtFull(conv(soma(ca, tab) / soma(ca, u => rxNum(u.area_privativa)))) : '—'}</td>
+      <td class="r">${rxFmtFull(conv(soma(l, tab)))}</td><td class="r">${(() => { const c = l.filter(u => rxLancInc(u) && rxNum(u.valor_tabela)); if (!c.length) return '—';
+        const i = soma(c, rxLancInc), t = soma(c, u => rxNum(u.valor_tabela)), pc = (t / i - 1) * 100;
+        return `${rxFmtFull(conv(i))} <span class="${t >= i ? 'up' : 'dn'}" title="Tabela ${rxFmtFull(conv(t))} em ${c.length} unidade(s)">${pc >= 0 ? '+' : ''}${pc.toFixed(1).replace('.', ',')}%</span>`; })()}</td><td class="r">${ca.length ? rxFmtFull(conv(soma(ca, tab) / soma(ca, u => rxNum(u.area_privativa)))) : '—'}</td>
       <td class="r">${vv.length ? rxPct(vv.reduce((s, v) => s + v.nom, 0) / vv.length) : '—'}</td><td class="r">${rxFmtFull(conv(soma(l.filter(u => rxDims(u, hoje).vmd === 'c/ vmd'), u => rxNum(u.vmd_valor))))}</td>
       <td class="r">${bl.length}</td><td class="r ${l.filter(u => !tab(u)).length ? 'am' : ''}">${l.filter(u => !tab(u)).length}</td></tr>`;
-  }).join('') : '<tr><td colspan="9" style="color:var(--t3)">Nenhuma unidade disponível.</td></tr>';
+  }).join('') : '<tr><td colspan="10" style="color:var(--t3)">Nenhuma unidade disponível.</td></tr>';
   const ord = (a, b) => String(a.empreendimento).localeCompare(String(b.empreendimento)) || String(a.unidade).localeCompare(String(b.unidade), 'pt-BR', { numeric: true });
   document.getElementById('rx-t-est').innerHTML = est.concat(dac).sort(ord).map(u => {
     const e = RX.emps[u.empreendimento] || {}, lanc = String(e.data_lancamento || '').slice(0, 10);
@@ -6560,9 +6576,10 @@ function rxRenderEstoque() {
     const v = rxValoriz(u), t = tab(u), a = rxNum(u.area_privativa);
     return `<tr style="cursor:pointer" onclick="rxAbrirUnid('${rxEsc(u.uid)}')"><td>${rxEsc(u.empreendimento)}</td><td><b style="color:var(--t)">${rxEsc(u.unidade)}</b>${rxIsDacao(u) ? ' <span class="tag ty">dação</span>' : ''}</td><td style="color:var(--t3)">${rxEsc(u.tipo)}</td>
       <td class="r">${a ? a.toLocaleString('pt-BR', { maximumFractionDigits: 2 }) + ' m²' : '—'}</td><td class="r">${t ? rxFmtFull(conv(t)) + (rxNum(u.valor_tabela) ? '' : ' <span style="color:var(--t3);font-size:10px">(lanç.)</span>') : '<span class="am">sem valor</span>'}</td>
+      <td class="r">${rxLancInc(u) ? rxFmtFull(conv(rxLancInc(u))) : '—'}</td>${rxDifIncTd(u, conv)}
       <td class="r">${t && a ? rxFmtFull(conv(t / a)) : '—'}</td><td class="r ${v ? (v.nom >= 0 ? 'up' : 'dn') : ''}">${v ? rxPct(v.nom) : '—'}</td><td class="r">${meses === null ? '—' : meses}</td>
       <td class="r">${rxNum(u.vmd_valor) ? rxFmtFull(conv(rxNum(u.vmd_valor))) : '—'}</td></tr>`;
-  }).join('') || '<tr><td colspan="9" style="color:var(--t3)">Nenhuma unidade em estoque.</td></tr>';
+  }).join('') || '<tr><td colspan="11" style="color:var(--t3)">Nenhuma unidade em estoque.</td></tr>';
 }
 // ── USUÁRIOS (admin) ──
 async function rxRenderUsr(forcar) {
