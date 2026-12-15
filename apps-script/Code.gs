@@ -1259,6 +1259,35 @@ function importarAdministrativoZO() {
   cadastrarZabaletaOffice();
   return importarPlanilhaAdm_(IMPORT_ADM_ZO, 'Zabaleta Office', 'importação planilha administrativa Office', 'adm. ZO');
 }
+/** Tower: os dados vêm compactados em IMPORT_ADM_ZT_C = {c: [clientes], r: [[unidade, V|D, iCliente, aaaammdd, Q|R|I, vmd, investidor, saldo, obs]]} (colados só no Apps Script). */
+function importarAdministrativoZT() {
+  if (typeof IMPORT_ADM_ZT_C === 'undefined') throw new Error('Cole IMPORT_ADM_ZT_C no fim do código antes de rodar.');
+  const brl = v => 'R$ ' + Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const dados = IMPORT_ADM_ZT_C.r.map(([u, sit, ic, dc, fin, vv, inv, sal, obs]) => {
+    const dac = /^DA-/.test(u);
+    const uid = dac ? 'M-' + u : u.charAt(0) === 'B' && /^B[A-Z]/.test(u) ? 'M-ZT-BOX-' + u.slice(1) : 'M-ZT-' + u;
+    const rot = dac ? 'Sala Vanguarda 908' : uid.indexOf('M-ZT-BOX-') === 0 ? 'Box ' + uid.slice(9) : u;
+    const d = { uid, unidade: rot, situacao: sit === 'V' ? 'vendida' : 'disponível' };
+    if (dac) Object.assign(d, { novo: true, tipo: 'Dação · Sala' });
+    if (ic !== undefined && ic >= 0) d.cliente = IMPORT_ADM_ZT_C.c[ic];
+    if (dc) d.contrato_data = dc.slice(0, 4) + '-' + dc.slice(4, 6) + '-' + dc.slice(6, 8);
+    if (fin === 'Q') d.financeiro_manual = 'quitada'; else if (fin === 'R' || fin === 'I') d.financeiro_manual = 'a receber';
+    const tags = []; if (fin === 'I') tags.push('inadimplente'); if (inv) tags.push('investidor');
+    if (tags.length) d.tags = tags;
+    if (vv !== undefined && vv !== null && vv !== '') d.vmd_valor = Number(vv);
+    const o = []; if (obs) o.push(obs);
+    // disponível com nome na planilha: "Permuta ..." vira permuta; o resto (ex.: "Marcos Zabaleta", "Estava na lista da Kelli") fica como anotação
+    if (sit === 'D' && d.cliente) {
+      if (/^permuta/i.test(d.cliente)) d.situacao = 'permuta';
+      else { o.push('Na planilha adm.: ' + d.cliente); delete d.cliente; }
+    } if (sal) o.push('Saldo a receber na planilha adm.: ' + brl(sal));
+    if (o.length) d.observacoes = o.join(' · ');
+    return d;
+  });
+  cadastrarZabaletaTower();
+  return importarPlanilhaAdm_(dados, 'Zabaleta Tower', 'importação planilha administrativa Tower', 'adm. ZT');
+}
+
 /**
  * Atualiza as unidades de um empreendimento a partir da planilha administrativa. Pode rodar de novo sem duplicar nada.
  *  - não troca "retirada de lucro"/"patrimônio construtora" por "vendida";
