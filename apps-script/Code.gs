@@ -461,7 +461,7 @@ const UNID_COLS = ['uid', 'empreendimento_id', 'empreendimento', 'unidade', 'tip
   'situacao', 'contrato_id', 'contrato_numero', 'contrato_data', 'contrato_valor', 'contrato_situacao',
   'cliente', 'cliente_id', 'titulo_receber', 'atualizado_em'];
 const UNID_MANUAIS = ['codigo_zabaleta', 'valor_lancamento', 'valor_tabela', 'financeiro_manual', 'vmd', 'vmd_valor',
-  'escritura', 'data_escritura', 'matricula', 'cartorio',
+  'escritura', 'data_escritura', 'matricula', 'cartorio', 'inscricao_municipal', 'iptu', 'protocolo_vmd',
   'area_privativa_coberta', 'area_total', 'fracao_ideal', 'vinculada_a', 'valor_vinculo',
   'corretor', 'imobiliaria', 'gerente', 'tipo_venda', 'campanha', 'valor_tabela_venda', 'valor_dacao',
   'endereco', 'custo_mensal', 'origem_dacao',   // imóveis recebidos em dação (uid M-DA-...)
@@ -863,7 +863,7 @@ function lancarVmd_(itens, quem) {
   const u = tabela_(ABA.unidades, UNID_COLS.concat(UNID_MANUAIS));
   const unid = {}; u.dados.forEach((r, i) => { unid[String(r[u.ix.uid])] = i; });
   const agora = new Date().toISOString(), hist = [];
-  const chave = r => String(r[t.ix.uid]) + '|' + String(r[t.ix.mes]).slice(0, 7);
+  const chave = r => String(r[t.ix.uid]) + '|' + String(r[t.ix.mes]).replace(/^'/, '').slice(0, 7);
   const idx = {}; t.dados.forEach((r, i) => { idx[chave(r)] = i; });
   const tocadas = new Set();
   itens.forEach(it => {
@@ -1013,3 +1013,61 @@ function log_(msg) {
   sh.getRange(1, 1, 1, 2).setValues([[new Date(), msg]]);
   if (sh.getLastRow() > 500) sh.deleteRows(501, sh.getLastRow() - 500);
 }
+
+
+// ═══════════════════════ IMPORTAÇÃO: planilha "Gestão Administrativa" do Miguel Zabaleta ═══════════════════════
+/**
+ * Atualiza as unidades do Miguel Zabaleta a partir da planilha administrativa (dez/2026).
+ * Pode rodar de novo sem duplicar nada. Regras:
+ *  - não troca "retirada de lucro"/"patrimônio construtora" por "vendida";
+ *  - observações e tags são somadas às que já existem (não apagam nada);
+ *  - VMD é lançado no histórico mensal (dez/2026);
+ *  - box sem vínculo é ligado ao apto do mesmo cliente quando há um único apto dele.
+ */
+function importarAdministrativoMZ() {
+  if (typeof IMPORT_ADM_MZ === 'undefined') throw new Error('Cole os dados da importação (IMPORT_ADM_MZ) no fim do código antes de rodar.');
+  const QUEM = 'importação planilha administrativa MZ', MES_VMD = '2026-12';
+  const t = tabela_(ABA.unidades, UNID_COLS.concat(UNID_MANUAIS));
+  const atual = {}; t.dados.forEach(r => { atual[String(r[t.ix.uid])] = r; });
+  const g = (uid, k) => { const r = atual[uid]; return r && t.ix[k] !== undefined ? String(r[t.ix[k]] ?? '').trim() : ''; };
+  const norm = x => String(x || '').toLowerCase().replace(/\s*-\s*confirmar$/, '').replace(/\s+/g, ' ').trim();
+  const itens = [], vmd = [], avisos = [];
+  IMPORT_ADM_MZ.forEach(d => {
+    if (!atual[d.uid]) { avisos.push(d.unidade + ': não encontrada'); return; }
+    const c = {};
+    ['cliente', 'contrato_data', 'financeiro_manual', 'escritura', 'matricula', 'inscricao_municipal', 'iptu', 'protocolo_vmd'].forEach(k => { if (d[k] !== undefined) c[k] = d[k]; });
+    if (d.situacao) {
+      const s = g(d.uid, 'situacao').toLowerCase();
+      if (d.situacao === 'vendida' && ['retirada de lucro', 'patrimônio construtora'].includes(s)) avisos.push(d.unidade + ': mantida como ' + s);
+      else c.situacao = d.situacao;
+    }
+    if (d.observacoes) {
+      const o = g(d.uid, 'observacoes');
+      if (!o) c.observacoes = d.observacoes;
+      else if (o.indexOf(d.observacoes) < 0) c.observacoes = o + ' · [planilha adm. 12/2026] ' + d.observacoes;
+    }
+    if (d.tags && d.tags.length) {
+      const tg = g(d.uid, 'tags').split(',').map(x => x.trim()).filter(Boolean);
+      d.tags.forEach(x => { if (!tg.some(y => y.toLowerCase() === x.toLowerCase())) tg.push(x); });
+      c.tags = tg.join(', ');
+    }
+    if (d.vmd_valor !== undefined) vmd.push({ uid: d.uid, mes: MES_VMD, valor: d.vmd_valor, obs: 'planilha administrativa' });
+    itens.push({ uid: d.uid, campos: c });
+  });
+  // vínculo box → apto pelo cliente
+  const porCli = {};
+  IMPORT_ADM_MZ.filter(d => !/BOX-/.test(d.uid) && d.cliente).forEach(d => { (porCli[norm(d.cliente)] = porCli[norm(d.cliente)] || []).push(d); });
+  let vinc = 0;
+  IMPORT_ADM_MZ.filter(d => /BOX-/.test(d.uid) && d.cliente && !g(d.uid, 'vinculada_a')).forEach(d => {
+    const ap = porCli[norm(d.cliente)] || [];
+    if (ap.length === 1) { itens.find(i => i.uid === d.uid).campos.vinculada_a = ap[0].uid; vinc++; }
+    else if (ap.length > 1) avisos.push(d.unidade + ': cliente tem ' + ap.length + ' aptos (' + ap.map(a => a.unidade).join(', ') + '), vínculo não feito');
+  });
+  const r1 = editarUnidades_(itens, QUEM);
+  const r2 = vmd.length ? lancarVmd_(vmd, QUEM) : {};
+  const msg = `Unidades: ${itens.length} lidas, ${r1.alterados} campo(s) alterado(s), ${vinc} box(es) vinculado(s). VMD ${MES_VMD}: ${vmd.length} lançamento(s).`
+    + (r1.ignorados.length ? '\nIgnorados: ' + r1.ignorados.join('; ') : '') + (avisos.length ? '\nAvisos: ' + avisos.join('; ') : '');
+  Logger.log(msg); log_('Importação adm. MZ: ' + msg);
+  return msg;
+}
+// Os dados (IMPORT_ADM_MZ) têm nomes de clientes: não ficam no GitHub, são colados só no projeto do Apps Script.

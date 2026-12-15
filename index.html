@@ -5466,6 +5466,9 @@ const RX_CAMPOS = {
   data_escritura:    { rot: 'Data da escritura', tipo: 'data' },
   matricula:         { rot: 'Matrícula', tipo: 'txt' },
   cartorio:          { rot: 'Cartório', tipo: 'txt' },
+  inscricao_municipal: { rot: 'Inscrição municipal', tipo: 'txt' },
+  iptu:              { rot: 'IPTU', tipo: 'txt' },
+  protocolo_vmd:     { rot: 'Protocolo VMD', tipo: 'txt' },
   valor_lancamento:  { rot: 'Valor de lançamento (R$)', tipo: 'num' },
   valor_tabela:      { rot: 'Valor de tabela atual (R$)', tipo: 'num' },
   cliente:           { rot: 'Cliente', tipo: 'txt', soManual: true },
@@ -5497,7 +5500,7 @@ const rxCamposFicha = u => rxIsDacao(u) ? RX_FICHA_DACAO : rxIsBox(u) ? RX_FICHA
 const rxDacoesDe = uid => RX.unidades.filter(d => rxIsDacao(d) && String(d.origem_dacao || '') === String(uid));
 function rxBoxesDe(uid) { return RX.unidades.filter(b => String(b.vinculada_a || '') === String(uid)); }
 const RX_BULK = ['situacao', 'financeiro_manual', 'vmd', 'vmd_valor', 'escritura', 'data_escritura', 'valor_tabela', 'valor_lancamento', 'vinculada_a', 'valor_vinculo', 'tags', 'observacoes'];
-const RX_FICHA = ['situacao', 'cliente', 'contrato_valor', 'contrato_data', 'tipo_venda', 'valor_tabela_venda', 'valor_dacao', 'corretor', 'imobiliaria', 'gerente', 'campanha', 'valor_lancamento', 'valor_tabela', 'financeiro_manual', 'vmd', 'vmd_valor', 'escritura', 'data_escritura', 'matricula', 'cartorio', 'codigo_zabaleta', 'tags', 'observacoes'];
+const RX_FICHA = ['situacao', 'cliente', 'contrato_valor', 'contrato_data', 'tipo_venda', 'valor_tabela_venda', 'valor_dacao', 'corretor', 'imobiliaria', 'gerente', 'campanha', 'valor_lancamento', 'valor_tabela', 'financeiro_manual', 'vmd', 'vmd_valor', 'escritura', 'data_escritura', 'matricula', 'cartorio', 'inscricao_municipal', 'iptu', 'protocolo_vmd', 'codigo_zabaleta', 'tags', 'observacoes'];
 const RX_DIM_TAG = {
   'vendida': 'tg', 'permuta': 'tb', 'retirada de lucro': 'tb', 'patrimônio construtora': 'tb', 'em lançamento': 'ty', 'estoque': 'tgray', 'reservada': 'ty', 'removida': 'tgray',
   'quitada': 'tg', 'a receber': 'ty', 'pronta': 'tg', 'produzindo': 'ty', 'c/ vmd': 'tr2', 's/ vmd': 'tgray',
