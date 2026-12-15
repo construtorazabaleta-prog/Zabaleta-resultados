@@ -1793,6 +1793,8 @@ td.c{text-align:center}
     <span id="rx-u-bulk-valor"></span>
     <button class="mf active" onclick="rxBulkAplicar()">Aplicar nas selecionadas</button>
     <button class="mf" onclick="rxGradeAbrir()" title="Abre só as selecionadas numa tabela, com um campo por coluna, para digitar um valor diferente em cada unidade">✎ Editar uma a uma em tabela</button>
+    <button class="mf" onclick="rxGradeAbrir(['valor_tabela','valor_lancamento'])" title="Valor de tabela e de lançamento de cada unidade selecionada">✎ Valores em tabela</button>
+    <button class="mf" onclick="rxGradeAbrir(['__vmd'])">✎ VMD em tabela</button>
     <button class="mf" onclick="RX.sel.clear();rxRender()">Limpar seleção</button>
   </div>
 
@@ -5875,14 +5877,24 @@ async function rxBulkAplicar() {
 
 // ── edição em tabela: só as selecionadas, um campo por coluna, valor diferente em cada linha ──
 const RX_GRADE_VMD = '__vmd';
+/** abre a grade de valores com as unidades do empreendimento escolhido (só estoque ou todas) */
+function rxGradeEmp(soEstoque) {
+  const emp = document.getElementById('rx-u-emp').value, hoje = rxIso(new Date());
+  const us = RX.unidades.filter(u => u.empreendimento === emp && !(rxIsBox(u) && u.vinculada_a) && (!soEstoque || ['estoque', 'em lançamento'].includes(rxDims(u, hoje, rxResumoUnid(u, hoje)).com)));
+  if (!us.length) { rxToast('Nenhuma unidade para abrir.'); return; }
+  RX.sel = new Set(us.map(u => String(u.uid)));
+  rxGradeAbrir(['valor_tabela', 'valor_lancamento']);
+  rxRenderUnid();
+}
 function rxGradeCampos() {
   return [[RX_GRADE_VMD, 'VMD do mês']].concat(Object.keys(RX_CAMPOS).filter(k => k !== 'unidade').map(k => [k, RX_CAMPOS[k].rot]));
 }
 function rxGradeRot(k) { return k === RX_GRADE_VMD ? 'VMD ' + rxMesLbl(RX.grade.mes) : RX_CAMPOS[k].rot; }
-function rxGradeAbrir() {
+function rxGradeAbrir(cols) {
   const campoBarra = document.getElementById('rx-u-bulk-campo').value;
   const k0 = campoBarra === 'vmd_valor' || campoBarra === 'vmd' ? RX_GRADE_VMD : campoBarra;
-  RX.grade = { cols: [k0], mes: rxIso(new Date()).slice(0, 7), ed: {} };
+  if (!RX.sel.size) { rxToast('Marque as unidades na lista primeiro (ou use "Valores em tabela" na caixa do empreendimento).'); return; }
+  RX.grade = { cols: Array.isArray(cols) && cols.length ? cols.slice() : [k0], mes: rxIso(new Date()).slice(0, 7), ed: {} };
   rxGradeRender();
   const m = document.getElementById('rx-g-modal'); m.classList.add('on'); document.body.style.overflow = 'hidden';
   setTimeout(() => { const i = m.querySelector('.rx-g-in'); if (i) i.focus(); }, 50);
@@ -5956,9 +5968,9 @@ function rxGradeRender() {
       <select class="rx-in" id="rx-g-add" onchange="rxGradeCol(this.value)"><option value="">+ adicionar coluna…</option>${opts.map(([k, r]) => `<option value="${k}">${rxEsc(r)}</option>`).join('')}</select>
       <button class="mf" style="margin-left:auto" onclick="rxGradeFechar()">✕ fechar</button></div>
     <div style="font-size:11px;color:var(--t3);margin-bottom:8px">Só os campos das colunas são alterados. Enter desce para a próxima unidade · ⇣ copia o valor da 1ª linha para todas · células alteradas ficam em destaque e só elas são salvas.</div>
-    <div class="tw" style="max-height:60vh;overflow:auto"><table class="rx-grade"><thead><tr><th>Empreend.</th><th>Unidade</th><th>Cliente</th>
+    <div class="tw" style="max-height:60vh;overflow:auto"><table class="rx-grade"><thead><tr><th>Empreend.</th><th>Unidade</th><th>Cliente</th><th style="text-align:right">Área priv.</th>${g.cols.includes('valor_tabela') ? '<th style="text-align:right">R$/m² tabela</th>' : ''}
       ${g.cols.map((k, c) => `<th>${rxEsc(rxGradeRot(k))}<button class="mf" title="Copiar o valor da 1ª linha para todas" onclick="rxGradeCopiar(${c})">⇣</button>${g.cols.length > 1 ? `<button class="mf" title="Tirar coluna" onclick="rxGradeTirar(${c})">×</button>` : ''}</th>`).join('')}</tr></thead><tbody>
-    ${lista.map((u, r) => `<tr${rxIsBox(u) ? ' class="rx-acc"' : ''}><td>${rxEsc(u.empreendimento)}</td><td><b style="color:var(--t)">${rxEsc(u.unidade)}</b></td><td style="color:var(--t3)">${rxEsc(u.cliente || '')}</td>${g.cols.map((k, c) => cel(u, k, r, c)).join('')}</tr>`).join('')}
+    ${lista.map((u, r) => `<tr${rxIsBox(u) ? ' class="rx-acc"' : ''}><td>${rxEsc(u.empreendimento)}</td><td><b style="color:var(--t)">${rxEsc(u.unidade)}</b></td><td style="color:var(--t3)">${rxEsc(u.cliente || '')}</td><td class="r" style="color:var(--t3)">${rxNum(u.area_privativa) ? rxNum(u.area_privativa).toLocaleString('pt-BR') + ' m²' : '—'}</td>${g.cols.includes('valor_tabela') ? `<td class="r rx-g-m2" data-uid="${rxEsc(u.uid)}" style="color:var(--t3)">${rxGradeM2(u)}</td>` : ''}${g.cols.map((k, c) => cel(u, k, r, c)).join('')}</tr>`).join('')}
     </tbody></table></div>
     <div style="display:flex;align-items:center;gap:10px;margin-top:12px"><span id="rx-g-n" style="font-size:12px;color:var(--t3)"></span>
       <button class="mf" style="margin-left:auto" onclick="rxGradeFechar()">Cancelar</button>
@@ -5975,7 +5987,12 @@ function rxGradeRender() {
   });
   rxGradeConta();
 }
-function rxGradeConta() { const n = rxGradeMudancas().n, el = document.getElementById('rx-g-n'); if (el) el.textContent = n ? `${n} alteração(ões) para salvar` : 'Nenhuma alteração ainda'; }
+function rxGradeM2(u) {
+  const key = u.uid + '|valor_tabela', v = RX.grade && key in RX.grade.ed ? rxNum(RX.grade.ed[key]) : rxNum(u.valor_tabela), a = rxNum(u.area_privativa);
+  return v && a ? rxFmtFull(v / a) : '—';
+}
+function rxGradeConta() {
+  document.querySelectorAll('#rx-g-box .rx-g-m2').forEach(td => { const u = rxUnidPorUid(td.dataset.uid); if (u) td.textContent = rxGradeM2(u); }); const n = rxGradeMudancas().n, el = document.getElementById('rx-g-n'); if (el) el.textContent = n ? `${n} alteração(ões) para salvar` : 'Nenhuma alteração ainda'; }
 function rxGradeCol(k) { if (!k) return; rxGradeLer(); RX.grade.cols.push(k); rxGradeRender(); }
 function rxGradeTirar(c) { rxGradeLer(); RX.grade.cols.splice(c, 1); rxGradeRender(); }
 function rxGradeMes(m) {
@@ -6009,6 +6026,8 @@ function rxRenderEmpBox(nome) {
     <label title="Data a partir da qual as parcelas no padrão passam de INCC para IGP-M + 1% a.m. Vazia = usa o habite-se">Entrega <input type="date" class="rx-in" id="rx-e-ent" value="${rxEsc(String(e.data_entrega || '').slice(0, 10))}"></label>
     <button class="mf active" onclick="rxSalvarEmp()">Salvar</button>
     <button class="mf" onclick="rxReajPainel()">Reajustar tabela (INCC ou manual)</button>
+    <button class="mf" onclick="rxGradeEmp(true)" title="Abre todas as unidades em estoque deste empreendimento numa tabela para digitar o valor de cada uma">✎ Valores do estoque em tabela</button>
+    <button class="mf" onclick="rxGradeEmp(false)" title="Todas as unidades e boxes deste empreendimento">✎ Valores de todas em tabela</button>
     <span style="color:var(--t3)">${lanc ? `Em lançamento até ${rxDiaLbl(rxAddDias(lanc, 30))}/${rxAddDias(lanc, 30).slice(0, 4)} · CUB do lançamento ${RX.cub[lanc.slice(0, 7)] ? RX.cub[lanc.slice(0, 7)].toLocaleString('pt-BR', {minimumFractionDigits: 2}) : '—'}` : 'Sem data de lançamento: unidades disponíveis aparecem como estoque.'} · ${hab ? (hab <= rxIso(new Date()) ? 'obra pronta' : 'habite-se previsto') : 'sem habite-se: obra produzindo'}</span>`;
 }
 async function rxSalvarEmp() {
