@@ -46,6 +46,9 @@ html,body{min-height:100%;background:var(--bg);color:var(--t);font-family:'Barlo
 .card:hover{border-color:var(--b2);background:var(--bg3)}
 .card.active{border-color:var(--red);background:var(--red3)}
 .card.no-click{cursor:default}
+.card.rx-kf.active{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold) inset}
+.rx-age{display:inline-block;margin:2px 3px 0 0;padding:1px 6px;border-radius:4px;background:rgba(0,0,0,.18);cursor:pointer;white-space:nowrap}
+.rx-age:hover,.rx-age.on{background:rgba(255,255,255,.22);color:#fff}
 .card.no-click:hover{border-color:var(--b);background:var(--bg2)}
 
 /* KPI CARD */
@@ -1746,16 +1749,16 @@ td.c{text-align:center}
   <div id="rx-toast"></div>
 
   <div class="krow" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">
-    <div class="card no-click"><div class="klbl">Unidades (aptos e salas)</div><div class="kval" id="rx-u-k-tot">—</div><div class="ksub" id="rx-u-k-tot-s"></div></div>
-    <div class="card green no-click"><div class="klbl">Vendidas</div><div class="kval" id="rx-u-k-vend">—</div><div class="ksub" id="rx-u-k-vend-s"></div></div>
-    <div class="card no-click"><div class="klbl">Lançamento + estoque</div><div class="kval" id="rx-u-k-est">—</div><div class="ksub" id="rx-u-k-est-s"></div></div>
-    <div class="card green no-click"><div class="klbl">Valor do estoque</div><div class="kval" id="rx-u-k-vest">—</div><div class="ksub" id="rx-u-k-vest-s" style="line-height:1.55"></div></div>
-    <div class="card no-click"><div class="klbl">Permuta · Retir. lucro · Patrim.</div><div class="kval" id="rx-u-k-perm">—</div><div class="ksub" id="rx-u-k-perm-s"></div></div>
-    <div class="card no-click"><div class="klbl">A receber</div><div class="kval" id="rx-u-k-ab">—</div><div class="ksub" id="rx-u-k-ab-s"></div></div>
-    <div class="card red no-click"><div class="klbl">Vencido de clientes</div><div class="kval" id="rx-u-k-venc">—</div><div class="ksub" id="rx-u-k-venc-s"></div></div>
-    <div class="card red no-click"><div class="klbl">VMD a pagar ao banco</div><div class="kval" id="rx-u-k-vmd">—</div><div class="ksub" id="rx-u-k-vmd-s"></div></div>
-    <div class="card no-click"><div class="klbl">Não transferidas</div><div class="kval" id="rx-u-k-tr">—</div><div class="ksub" id="rx-u-k-tr-s"></div></div>
-    <div class="card no-click"><div class="klbl">Imóveis recebidos em dação</div><div class="kval" id="rx-u-k-dac">—</div><div class="ksub" id="rx-u-k-dac-s"></div></div>
+    <div class="card rx-kf" data-kf="tot" onclick="rxKF('tot')" title="Clique para filtrar a lista"><div class="klbl">Unidades (aptos e salas)</div><div class="kval" id="rx-u-k-tot">—</div><div class="ksub" id="rx-u-k-tot-s"></div></div>
+    <div class="card green rx-kf" data-kf="vend" onclick="rxKF('vend')" title="Clique para filtrar a lista"><div class="klbl">Vendidas</div><div class="kval" id="rx-u-k-vend">—</div><div class="ksub" id="rx-u-k-vend-s"></div></div>
+    <div class="card rx-kf" data-kf="est" onclick="rxKF('est')" title="Clique para filtrar a lista"><div class="klbl">Lançamento + estoque</div><div class="kval" id="rx-u-k-est">—</div><div class="ksub" id="rx-u-k-est-s"></div></div>
+    <div class="card green rx-kf" data-kf="vest" onclick="rxKF('vest')" title="Clique para filtrar a lista"><div class="klbl">Valor do estoque</div><div class="kval" id="rx-u-k-vest">—</div><div class="ksub" id="rx-u-k-vest-s" style="line-height:1.55"></div></div>
+    <div class="card rx-kf" data-kf="perm" onclick="rxKF('perm')" title="Clique para filtrar a lista"><div class="klbl">Permuta · Retir. lucro · Patrim.</div><div class="kval" id="rx-u-k-perm">—</div><div class="ksub" id="rx-u-k-perm-s"></div></div>
+    <div class="card rx-kf" data-kf="ab" onclick="rxKF('ab')" title="Clique para filtrar a lista"><div class="klbl">A receber</div><div class="kval" id="rx-u-k-ab">—</div><div class="ksub" id="rx-u-k-ab-s"></div></div>
+    <div class="card red rx-kf" data-kf="venc" onclick="rxKF('venc')" title="Clique para filtrar a lista"><div class="klbl">Vencido de clientes</div><div class="kval" id="rx-u-k-venc">—</div><div class="ksub" id="rx-u-k-venc-s"></div></div>
+    <div class="card red rx-kf" data-kf="vmd" onclick="rxKF('vmd')" title="Clique para filtrar a lista"><div class="klbl">VMD a pagar ao banco</div><div class="kval" id="rx-u-k-vmd">—</div><div class="ksub" id="rx-u-k-vmd-s"></div></div>
+    <div class="card rx-kf" data-kf="tr" onclick="rxKF('tr')" title="Clique para filtrar a lista"><div class="klbl">Não transferidas</div><div class="kval" id="rx-u-k-tr">—</div><div class="ksub" id="rx-u-k-tr-s"></div></div>
+    <div class="card rx-kf" data-kf="dac" onclick="rxKF('dac')" title="Clique para filtrar a lista"><div class="klbl">Imóveis recebidos em dação</div><div class="kval" id="rx-u-k-dac">—</div><div class="ksub" id="rx-u-k-dac-s"></div></div>
   </div>
 
   <div class="rx-bar">
@@ -5624,6 +5627,19 @@ function rxParcelasUnid(u) {
   const t = String(u.titulo_receber || '');
   return t ? RX.rows.filter(r => r.t === 'R' && String(r.tit ?? '') === t) : [];
 }
+/** parcelas vencidas em aberto por faixa de atraso: até 30, 31–60, 61–90 e mais de 90 dias */
+function rxAging(res, hoje) {
+  const o = { a30: 0, a60: 0, a90: 0, a90p: 0 };
+  if (!res || !res.ps) return o;
+  const h = new Date(hoje + 'T12:00:00');
+  res.ps.forEach(r => {
+    if (r.s === 'B' || !(r.d < hoje)) return;
+    const dias = Math.round((h - new Date(String(r.d).slice(0, 10) + 'T12:00:00')) / 864e5), v = rxConv(r.vc ?? r.v, hoje);
+    if (dias <= 30) o.a30 += v; else if (dias <= 60) o.a60 += v; else if (dias <= 90) o.a90 += v; else o.a90p += v;
+  });
+  return o;
+}
+function rxKF(k) { RX.kFiltro = !k || RX.kFiltro === k ? null : k; RX.sel = new Set(); rxRenderUnid(); }
 function rxResumoUnid(u, hoje) {
   const ps = rxParcelasUnid(u);
   let rec = 0, ab = 0, venc = 0, nVenc = 0, nAb = 0, abNom = 0;
@@ -5983,12 +5999,34 @@ function rxRenderUnid() {
       && (!fVmd || d.vmd === fVmd) && (!fTr || d.transf === fTr)
       && (!q || [u.unidade, u.cliente, u.codigo_zabaleta, u.contrato_numero, u.tags, u.observacoes, u.vinculada_a ? rxUnidRot(u.vinculada_a) : '', ...rxBoxesDe(u.uid).map(b => b.unidade)].some(x => String(x || '').toLowerCase().includes(q)));
   });
+  // Filtro clicando nos cards (aplica só na lista; os cards continuam mostrando o total dos filtros de cima)
+  const Dk = u => info.get(u).d, Rk = u => info.get(u).res;
+  const emEst = u => ['estoque', 'em lançamento'].includes(Dk(u).com);
+  const age = u => rxAging(Rk(u), hoje);
+  const KF = {
+    tot: u => !rxIsBox(u) && !rxIsDacao(u),
+    vend: u => !rxIsBox(u) && Dk(u).com === 'vendida',
+    est: u => !rxIsBox(u) && !rxIsDacao(u) && emEst(u),
+    vest: u => emEst(u) && (!rxIsBox(u) || !u.vinculada_a),
+    perm: u => !rxIsBox(u) && ['permuta', 'retirada de lucro', 'patrimônio construtora'].includes(Dk(u).com),
+    ab: u => Rk(u).nAb > 0,
+    venc: u => Rk(u).venc > 0 || rxInadimplente(u, Rk(u)),
+    venc30: u => age(u).a30 > 0, venc60: u => age(u).a60 > 0, venc90: u => age(u).a90 > 0, venc90p: u => age(u).a90p > 0,
+    vmd: u => Dk(u).vmd === 'c/ vmd',
+    tr: u => !rxIsBox(u) && Dk(u).transf === 'não transferida',
+    dac: u => rxIsDacao(u),
+  };
+  const KF_ROT = { tot: 'Unidades', vend: 'Vendidas', est: 'Lançamento + estoque', vest: 'Valor do estoque', perm: 'Permuta · retir. lucro · patrim.', ab: 'A receber',
+    venc: 'Vencido / inadimplente', venc30: 'Vencido até 30 dias', venc60: 'Vencido 31 a 60 dias', venc90: 'Vencido 61 a 90 dias', venc90p: 'Vencido há mais de 90 dias', vmd: 'C/ VMD', tr: 'Não transferidas', dac: 'Imóveis de dação' };
+  const kf = RX.kFiltro && KF[RX.kFiltro] ? RX.kFiltro : null;
+  document.querySelectorAll('.rx-kf').forEach(c => c.classList.toggle('active', !!kf && (c.dataset.kf === kf || (c.dataset.kf === 'venc' && /^venc/.test(kf)))));
+  const listaT = kf ? lista.filter(KF[kf]) : lista;
   // Ordem: cada apto/sala seguido dos seus boxes; boxes livres no fim. Contagens só de aptos/salas.
-  const mostrarAcc = document.getElementById('rx-u-acc').checked || /box|vaga/i.test(tipo);
+  const mostrarAcc = document.getElementById('rx-u-acc').checked || /box|vaga/i.test(tipo) || ['vest', 'vmd', 'ab', 'venc', 'venc30', 'venc60', 'venc90', 'venc90p'].includes(kf);
   const ordem = (a, b) => String(a.empreendimento).localeCompare(String(b.empreendimento)) || String(a.unidade).localeCompare(String(b.unidade), 'pt-BR', { numeric: true });
-  const principais = lista.filter(u => !rxIsBox(u) && !rxIsDacao(u)).sort(ordem);
-  const dacoes = lista.filter(rxIsDacao).sort(ordem);
-  const accs = mostrarAcc ? lista.filter(rxIsBox).sort(ordem) : [];
+  const principais = listaT.filter(u => !rxIsBox(u) && !rxIsDacao(u)).sort(ordem);
+  const dacoes = listaT.filter(rxIsDacao).sort(ordem);
+  const accs = mostrarAcc ? listaT.filter(rxIsBox).sort(ordem) : [];
   const ordenada = [], usados = new Set();
   principais.forEach(p => {
     ordenada.push(p);
@@ -6002,7 +6040,7 @@ function rxRenderUnid() {
 
   // KPIs: contagens só de aptos/salas
   const lancDe = u => { const e = RX.emps[u.empreendimento] || {}; return String(e.data_lancamento || '').slice(0, 10) || hoje; };
-  { const lista = principais;
+  { const lista = todas.filter(u => !rxIsBox(u) && !rxIsDacao(u));   // cards ignoram o filtro clicado nos cards
   const soma = (arr, f) => arr.reduce((s, x) => s + f(x), 0);
   const D = u => info.get(u).d, R = u => info.get(u).res;
   const set = (id, v, sub) => { document.getElementById(id).textContent = v; if (sub !== undefined) document.getElementById(id + '-s').textContent = sub; };
@@ -6039,6 +6077,14 @@ function rxRenderUnid() {
   set('rx-u-k-ab', rxFmt(soma(todas, u => R(u).ab)), `corrigido · nominal ${rxFmt(soma(todas, u => R(u).abNom))} · ${lista.filter(u => R(u).nAb > 0).length} unidade(s) · ${soma(todas, u => R(u).nAb)} parcela(s)`);
   const inad = lista.filter(u => R(u).venc > 0);
   set('rx-u-k-venc', rxFmt(soma(todas, u => R(u).venc)), `${inad.length} unidade(s) com atraso`);
+  {
+    const ag = { a30: 0, a60: 0, a90: 0, a90p: 0 }, nAg = { a30: 0, a60: 0, a90: 0, a90p: 0 };
+    todas.forEach(u => { const a = rxAging(R(u), hoje); Object.keys(ag).forEach(k => { if (a[k] > 0) { ag[k] += a[k]; nAg[k]++; } }); });
+    const fx = [['a30', 'venc30', 'até 30d'], ['a60', 'venc60', '31–60d'], ['a90', 'venc90', '61–90d'], ['a90p', 'venc90p', '+90d']];
+    const tagInad = todas.filter(u => !rxIsBox(u) && /(^|,)\s*inadimplente\s*(,|$)/i.test(String(u.tags || '')) && !(R(u).venc > 0)).length;
+    document.getElementById('rx-u-k-venc-s').innerHTML = fx.map(([k, f, rot]) => `<span class="rx-age${RX.kFiltro === f ? ' on' : ''}" onclick="event.stopPropagation();rxKF('${f}')" title="${nAg[k]} unidade(s)">${rot} <b>${rxFmt(ag[k])}</b></span>`).join('')
+      + (tagInad ? `<div style="margin-top:3px">+ ${tagInad} com tag inadimplente sem parcela lançada</div>` : '');
+  }
   const vmdTodas = todas.filter(u => D(u).vmd === 'c/ vmd');
   set('rx-u-k-vmd', rxFmt(soma(vmdTodas, u => rxConv(rxNum(u.vmd_valor), hoje))), `${cvmd.length} unidade(s) c/ VMD` + (vmdTodas.length > cvmd.length ? ` · +${vmdTodas.length - cvmd.length} box` : ''));
   set('rx-u-k-tr', ntr.length, `${ntr.filter(u => D(u).escAnd).length} em andamento`);
@@ -6047,7 +6093,7 @@ function rxRenderUnid() {
   }
 
   const MAX = 400, num2 = v => rxNum(v) ? rxNum(v).toLocaleString('pt-BR', { maximumFractionDigits: 2 }) : '—';
-  document.getElementById('rx-u-sub').innerHTML = `${principais.length} unidade(s)${accs.length ? ` + ${accs.length} vaga(s)/box` : ''} · marque as caixas para alterar várias de uma vez · clique na linha para abrir a ficha · linha <b class="rx-cli-dem">laranja</b> = solicitação em aberto · <b class="rx-cli-inad">vermelha</b> = inadimplente`;
+  document.getElementById('rx-u-sub').innerHTML = (kf ? `<span class="tag ty" style="cursor:pointer;margin-right:6px" onclick="rxKF(null)" title="Tirar o filtro">Filtro: ${rxEsc(KF_ROT[kf])} ✕</span>` : '') + `${principais.length} unidade(s)${accs.length ? ` + ${accs.length} vaga(s)/box` : ''} · marque as caixas para alterar várias de uma vez · clique na linha para abrir a ficha · linha <b class="rx-cli-dem">laranja</b> = solicitação em aberto · <b class="rx-cli-inad">vermelha</b> = inadimplente`;
   document.getElementById('rx-t-unid').innerHTML = ordenada.length ? ordenada.slice(0, MAX).map(u => {
     const { res, d } = info.get(u), uid = String(u.uid), sel = RX.sel.has(uid);
     const cls = rxIsBox(u) ? ' class="rx-acc' + (u.vinculada_a && principais.some(p => String(p.uid) === String(u.vinculada_a)) ? ' rx-sub' : '') + '"' : '';
