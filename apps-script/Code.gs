@@ -49,6 +49,7 @@ const ABA = {
   parcM: 'parc_receber_manual',
   vmd: 'vmd_mensal',
   atend: 'atendimentos',
+  distratos: 'distratos',
 };
 
 const COLS = ['tipo', 'status', 'data', 'vencimento', 'valor', 'juros', 'multa', 'desconto',
@@ -442,7 +443,7 @@ function montarDados_() {
   };
   return { ok: true, atualizadoEm: getMeta_('atualizado_em'), cols: COLS, parcelas, cub,
     unidades: tab(ABA.unidades), histUnidades: tab(ABA.histUnid),
-    empreendimentos: tab(ABA.emps), parcManuais: tab(ABA.parcM), vmdMensal: tab(ABA.vmd), indices: tab('indices_mensais'), atendimentos: tab(ABA.atend) };
+    empreendimentos: tab(ABA.emps), parcManuais: tab(ABA.parcM), vmdMensal: tab(ABA.vmd), indices: tab('indices_mensais'), atendimentos: tab(ABA.atend), distratos: tab(ABA.distratos) };
 }
 
 function json_(o) {
@@ -655,6 +656,7 @@ function doPost(e) {
     if (req.acao === 'vmd') return json_(lancarVmd_(req.itens || [], quem));
     if (req.acao === 'atendimentos') return json_(editarAtendimentos_(req.ops || [], quem));
     if (req.acao === 'upload') return json_(enviarDocumento_(req, quem));
+    if (req.acao === 'distrato') return json_(distratar_(req, quem));
     return json_({ ok: false, erro: 'ação desconhecida' });
   } catch (err) {
     return json_({ ok: false, erro: err.message });
@@ -1070,6 +1072,64 @@ function usuariosAtivos_() {
   const d = sh.getDataRange().getValues(), cab = d[0].map(String);
   const ie = cab.indexOf('email'), ia = cab.indexOf('ativo');
   return d.slice(1).filter(x => ia < 0 || String(x[ia]).toLowerCase() !== 'não').map(x => String(x[ie] || '').trim().toLowerCase()).filter(Boolean);
+}
+
+// ═══════════════════════ DISTRATO ═══════════════════════
+const DISTRATO_COLS = ['id', 'data', 'uid', 'empreendimento', 'unidade', 'cliente', 'contrato_data', 'contrato_valor', 'meses',
+  'motivo', 'descricao', 'valor_devolvido', 'multa_retida', 'valor_tabela_novo', 'criterio_tabela', 'boxes', 'registrado_em', 'quem'];
+// dados do comprador que saem da unidade quando ela volta para o estoque
+const DISTRATO_LIMPA = ['cliente', 'contrato_valor', 'contrato_data', 'tipo_venda', 'valor_tabela_venda', 'valor_dacao', 'corretor', 'imobiliaria',
+  'gerente', 'campanha', 'financeiro_manual', 'escritura', 'data_escritura', 'chaves_data', 'termo_vistoria', 'termo_entrega',
+  'rel_nome', 'rel_aniversario', 'rel_trabalho', 'rel_filhos', 'rel_tipo_pessoa', 'rel_obs'];
+/**
+ * req: { uid, data, motivo, descricao, valor_devolvido, multa_retida, valor_tabela, criterio, boxes: [uid…] }
+ * Registra o distrato (aba "distratos"), devolve a unidade (e os boxes escolhidos) ao estoque com o novo valor de tabela,
+ * apaga as parcelas manuais ainda não recebidas e deixa tudo no histórico.
+ */
+function distratar_(req, quem) {
+  const uid = String(req.uid || ''), data = String(req.data || '').slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(data)) throw new Error('Informe a data do distrato.');
+  if (!String(req.motivo || '').trim()) throw new Error('Informe o motivo do distrato.');
+  const t = tabela_(ABA.unidades, UNID_COLS.concat(UNID_MANUAIS));
+  const linha = id => t.dados.find(x => String(x[t.ix.uid]) === String(id));
+  const r = linha(uid);
+  if (!r) throw new Error('Unidade não encontrada: ' + uid);
+  const v = k => t.ix[k] === undefined ? '' : r[t.ix[k]];
+  const cliente = String(v('cliente') || '').trim();
+  if (!cliente && !['vendida', 'permuta'].includes(String(v('situacao')).toLowerCase())) throw new Error('A unidade não está vendida.');
+  const cData = v('contrato_data') ? iso_(v('contrato_data')) : '';
+  let meses = '';
+  if (cData) { const a = new Date(cData + 'T12:00:00'), b = new Date(data + 'T12:00:00'); meses = Math.max(0, (b.getFullYear() - a.getFullYear()) * 12 + b.getMonth() - a.getMonth() - (b.getDate() < a.getDate() ? 1 : 0)); }
+  const boxes = (req.boxes || []).map(String).filter(b => { const x = linha(b); return x && String(x[t.ix.vinculada_a] || '') === uid; });
+  const agora = new Date().toISOString(), id = 'D' + Date.now().toString(36);
+  // 1) registro do distrato
+  const td = tabela_(ABA.distratos, DISTRATO_COLS);
+  const nova = td.cab.map(() => '');
+  const set = (k, x) => { nova[td.ix[k]] = x; };
+  set('id', id); set('data', data); set('uid', uid); set('empreendimento', v('empreendimento')); set('unidade', v('unidade')); set('cliente', cliente);
+  set('contrato_data', cData); set('contrato_valor', num_(v('contrato_valor')) || ''); set('meses', meses);
+  set('motivo', String(req.motivo)); set('descricao', String(req.descricao || '')); set('valor_devolvido', req.valor_devolvido === '' || req.valor_devolvido == null ? '' : num_(req.valor_devolvido));
+  set('multa_retida', req.multa_retida === '' || req.multa_retida == null ? '' : num_(req.multa_retida));
+  set('valor_tabela_novo', req.valor_tabela === '' || req.valor_tabela == null ? '' : num_(req.valor_tabela)); set('criterio_tabela', String(req.criterio || ''));
+  set('boxes', boxes.join(', ')); set('registrado_em', agora); set('quem', quem);
+  td.dados.push(nova); gravar_(td);
+  // 2) unidade (e boxes) de volta ao estoque
+  const limpa = {}; DISTRATO_LIMPA.forEach(k => { limpa[k] = ''; });
+  const itens = [{ uid, campos: Object.assign({}, limpa, { situacao: 'disponível' }, req.valor_tabela === '' || req.valor_tabela == null ? {} : { valor_tabela: num_(req.valor_tabela) }) }];
+  boxes.forEach(b => itens.push({ uid: b, campos: Object.assign({}, limpa, { situacao: 'disponível', vinculada_a: '', valor_vinculo: '' }) }));
+  editarUnidades_(itens, quem);
+  // 3) parcelas manuais em aberto deixam de existir (as recebidas ficam como histórico)
+  const tp = tabela_(ABA.parcM, PARC_COLS);
+  const alvo = new Set([uid].concat(boxes));
+  const antes = tp.dados.length;
+  tp.dados = tp.dados.filter(p => !(alvo.has(String(p[tp.ix.uid])) && !p[tp.ix.recebido_em]));
+  const apagadas = antes - tp.dados.length;
+  if (apagadas) gravar_(tp);
+  // 4) histórico
+  const txt = `${cliente || 'cliente'}${meses !== '' ? ' · ' + meses + ' mês(es) de contrato' : ''} · motivo: ${req.motivo}${req.descricao ? ' (' + req.descricao + ')' : ''}`;
+  histAppend_([[agora, uid, v('empreendimento'), v('unidade'), 'distrato', cliente, txt, quem]]
+    .concat(boxes.map(b => { const x = linha(b); return [agora, b, x[t.ix.empreendimento], x[t.ix.unidade], 'distrato', cliente, 'junto com ' + v('unidade'), quem]; })));
+  return { ok: true, id, meses, boxes, parcelasApagadas: apagadas, agora };
 }
 
 // ═══════════════════════ ATENDIMENTOS E DEMANDAS (CX) ═══════════════════════

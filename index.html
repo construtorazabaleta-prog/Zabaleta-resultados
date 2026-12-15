@@ -1749,6 +1749,7 @@ td.c{text-align:center}
     <div class="card no-click"><div class="klbl">Unidades (aptos e salas)</div><div class="kval" id="rx-u-k-tot">—</div><div class="ksub" id="rx-u-k-tot-s"></div></div>
     <div class="card green no-click"><div class="klbl">Vendidas</div><div class="kval" id="rx-u-k-vend">—</div><div class="ksub" id="rx-u-k-vend-s"></div></div>
     <div class="card no-click"><div class="klbl">Lançamento + estoque</div><div class="kval" id="rx-u-k-est">—</div><div class="ksub" id="rx-u-k-est-s"></div></div>
+    <div class="card green no-click"><div class="klbl">Valor do estoque</div><div class="kval" id="rx-u-k-vest">—</div><div class="ksub" id="rx-u-k-vest-s" style="line-height:1.55"></div></div>
     <div class="card no-click"><div class="klbl">Permuta · Retir. lucro · Patrim.</div><div class="kval" id="rx-u-k-perm">—</div><div class="ksub" id="rx-u-k-perm-s"></div></div>
     <div class="card no-click"><div class="klbl">A receber</div><div class="kval" id="rx-u-k-ab">—</div><div class="ksub" id="rx-u-k-ab-s"></div></div>
     <div class="card red no-click"><div class="klbl">Vencido de clientes</div><div class="kval" id="rx-u-k-venc">—</div><div class="ksub" id="rx-u-k-venc-s"></div></div>
@@ -5262,7 +5263,7 @@ async function rxLoad() {
       const j = await rxApi('dados');
       rxIngest(j.cols, j.parcelas, j.cub);
       rxIngestIndices(j.indices);
-      rxIngestUnid(j.unidades, j.histUnidades, j.empreendimentos, j.parcManuais, j.vmdMensal, j.atendimentos);
+      rxIngestUnid(j.unidades, j.histUnidades, j.empreendimentos, j.parcManuais, j.vmdMensal, j.atendimentos, j.distratos);
       RX.demo = false; RX.atualizadoEm = j.atualizadoEm || ''; RX.usuario = j.usuario;
       rxRenderConta(); rxPrepFiltros(); rxRender();
       return;
@@ -5568,7 +5569,7 @@ function rxIngestIndices(t) {
   if (t && t.cols) { const ix = Object.fromEntries(t.cols.map((c, i) => [c, i]));
     t.rows.forEach(r => { const m = String(r[ix.mes]).replace(/^'/, '').slice(0, 7); RX.idx[m] = { incc: r[ix.incc_m_pct] === '' ? null : rxNum(r[ix.incc_m_pct]), igpm: r[ix.igp_m_pct] === '' ? null : rxNum(r[ix.igp_m_pct]) }; }); }
 }
-function rxIngestUnid(tab, hist, emps, parcM, vmdM, atend) {
+function rxIngestUnid(tab, hist, emps, parcM, vmdM, atend, distratos) {
   const obj = t => (t && t.cols ? t.rows.map(r => Object.fromEntries(t.cols.map((c, i) => [c, r[i] ?? '']))) : []);
   RX.unidades = obj(tab);
   RX.histUnid = obj(hist);
@@ -5577,6 +5578,7 @@ function rxIngestUnid(tab, hist, emps, parcM, vmdM, atend) {
   obj(emps).forEach(e => { RX.emps[e.empreendimento] = e; });
   RX.parcM = obj(parcM);
   RX.vmdM = obj(vmdM).map(v => Object.assign(v, { mes: String(v.mes).replace(/^'/, '').slice(0, 7) }));
+  RX.distratos = obj(distratos).map(x => Object.assign(x, { data: String(x.data).slice(0, 10), contrato_data: String(x.contrato_data || '').slice(0, 10) }));
   RX.atend = obj(atend).map(a => Object.assign(a, { data: String(a.data).slice(0, 10), prazo: String(a.prazo || '').slice(0, 10) }));
   RX.sel = new Set(); RX.unidSel = null;
   rxRebuildRows();
@@ -6015,6 +6017,23 @@ function rxRenderUnid() {
   const nLanc = est.filter(u => D(u).com === 'em lançamento').length;
   const tabAtual = u => rxNum(u.valor_tabela) ? rxConv(rxNum(u.valor_tabela), hoje) : rxConv(rxNum(u.valor_lancamento), lancDe(u));
   set('rx-u-k-est', est.length, `${nLanc ? nLanc + ' em lançamento · ' : ''}tabela ${rxFmt(soma(est, tabAtual))}${est.some(u => !rxNum(u.valor_tabela) && !rxNum(u.valor_lancamento)) ? ' · ' + est.filter(u => !rxNum(u.valor_tabela) && !rxNum(u.valor_lancamento)).length + ' sem valor' : ''}`);
+  {
+    // valor do estoque: aptos/salas disponíveis + boxes livres (pela tabela) + imóveis de dação em estoque
+    const emEst = u => ['estoque', 'em lançamento'].includes(D(u).com);
+    const uEst = todas.filter(u => !rxIsBox(u) && !rxIsDacao(u) && emEst(u));
+    const bEst = todas.filter(u => rxIsBox(u) && !u.vinculada_a && emEst(u));
+    const dEstq = todas.filter(u => rxIsDacao(u) && emEst(u));
+    const vDac = u => rxNum(u.valor_tabela) ? rxConv(rxNum(u.valor_tabela), hoje) : rxConv(rxNum(u.valor_dacao), hoje);
+    const vU = soma(uEst, tabAtual), vB = soma(bEst, tabAtual), vD = soma(dEstq, vDac);
+    document.getElementById('rx-u-k-vest').textContent = rxFmt(vU + vB + vD);
+    const emps = [...new Set(uEst.concat(bEst).map(u => u.empreendimento))].sort();
+    const linhas = emps.map(e => { const a = uEst.filter(u => u.empreendimento === e), b = bEst.filter(u => u.empreendimento === e);
+      return `${rxEsc(e)}: <b>${rxFmt(soma(a, tabAtual) + soma(b, tabAtual))}</b> <span title="${a.length} unidade(s) ${rxFmt(soma(a, tabAtual))} · ${b.length} box(es) ${rxFmt(soma(b, tabAtual))}">(${a.length} un.${b.length ? ' + ' + b.length + ' box' : ''})</span>`; });
+    linhas.push(`Dação: <b>${rxFmt(vD)}</b> (${dEstq.length} imóvel(is))`);
+    const semValor = uEst.concat(bEst).filter(u => !tabAtual(u)).length;
+    if (semValor) linhas.push(`<span style="color:var(--gold)">${semValor} sem valor de tabela</span>`);
+    document.getElementById('rx-u-k-vest-s').innerHTML = linhas.join('<br>');
+  }
   const nC = c => perm.filter(u => D(u).com === c).length;
   set('rx-u-k-perm', perm.length, `${nC('permuta')} permuta · ${nC('retirada de lucro')} retir. · ${nC('patrimônio construtora')} patrim.`);
   set('rx-u-k-ab', rxFmt(soma(todas, u => R(u).ab)), `corrigido · nominal ${rxFmt(soma(todas, u => R(u).abNom))} · ${lista.filter(u => R(u).nAb > 0).length} unidade(s) · ${soma(todas, u => R(u).nAb)} parcela(s)`);
@@ -6035,7 +6054,7 @@ function rxRenderUnid() {
     const corLinha = rxInadimplente(u, res) ? 'rx-row-inad' : rxDemAbertas(u).length ? 'rx-row-dem' : '';
     return `<tr${cls.replace(/^ class="/, ' class="' + corLinha + ' ') || (corLinha ? ` class="${corLinha}"` : '')} style="cursor:pointer${RX.unidSel === uid ? ';background:var(--red3)' : ''}" data-uid="${rxEsc(uid)}" onclick="rxAbrirUnid(this.dataset.uid)">`
       + `<td onclick="event.stopPropagation()"><input type="checkbox" class="rx-ck" ${sel ? 'checked' : ''} onclick="rxSelUma(this.closest('tr').dataset.uid, this.checked, event)"></td>`
-      + `<td>${rxEsc(u.empreendimento)}</td><td><b style="color:var(--t)">${rxEsc(u.unidade)}</b>${rxIsBox(u) && u.vinculada_a ? ` <span class="tag tb" title="Vinculado">→ ${rxEsc(rxUnidRot(u.vinculada_a))}</span>` : ''}${rxIsDacao(u) ? ` <span class="tag ty">dação${u.origem_dacao ? ' ← ' + rxEsc(rxUnidRot(u.origem_dacao)) : ''}</span>` : ''}${!rxIsBox(u) && !rxIsDacao(u) && rxDacoesDe(u.uid).length ? ` <span class="tag ty">+${rxDacoesDe(u.uid).length} dação</span>` : ''}${!rxIsBox(u) && rxBoxesDe(u.uid).length ? ` <span class="tag tgray" title="${rxEsc(rxBoxesDe(u.uid).map(b => b.unidade).join(', '))}">+${rxBoxesDe(u.uid).length} box</span>` : ''}</td><td style="color:var(--t3)">${rxEsc(u.tipo)}</td>`
+      + `<td>${rxEsc(u.empreendimento)}</td><td><b style="color:var(--t)">${rxEsc(u.unidade)}</b>${rxIsBox(u) && u.vinculada_a ? ` <span class="tag tb" title="Vinculado">→ ${rxEsc(rxUnidRot(u.vinculada_a))}</span>` : ''}${(RX.distratos || []).some(x => String(x.uid) === uid) ? ` <span class="tag tgray" title="Já teve distrato">↺ distrato</span>` : ''}${rxIsDacao(u) ? ` <span class="tag ty">dação${u.origem_dacao ? ' ← ' + rxEsc(rxUnidRot(u.origem_dacao)) : ''}</span>` : ''}${!rxIsBox(u) && !rxIsDacao(u) && rxDacoesDe(u.uid).length ? ` <span class="tag ty">+${rxDacoesDe(u.uid).length} dação</span>` : ''}${!rxIsBox(u) && rxBoxesDe(u.uid).length ? ` <span class="tag tgray" title="${rxEsc(rxBoxesDe(u.uid).map(b => b.unidade).join(', '))}">+${rxBoxesDe(u.uid).length} box</span>` : ''}</td><td style="color:var(--t3)">${rxEsc(u.tipo)}</td>`
       + `<td class="r">${u.area_privativa ? num2(u.area_privativa) + ' m²' : '—'}</td><td>${rxDimsTags(d, res)}</td><td>${(() => { const ina = rxInadimplente(u, res), dm = rxDemAbertas(u).length;
         const cls = ina ? 'rx-cli-inad' : dm ? 'rx-cli-dem' : '', tt = [ina ? 'Inadimplente' : '', dm ? dm + ' solicitação(ões) em aberto' : ''].filter(Boolean).join(' · ');
         return u.cliente ? `<span class="${cls}"${tt ? ` title="${tt}"` : ''}>${rxEsc(u.cliente)}${dm ? ` <span class="rx-nbadge" title="${tt}">${dm}</span>` : ''}</span>` : '<span style="color:var(--t3)">—</span>'; })()}</td>`
@@ -6050,7 +6069,7 @@ function rxRenderUnid() {
 }
 
 function rxAbrirUnid(uid) {
-  if (RX.unidSel !== String(uid)) { RX.fichaEdit = false; RX.relEdit = null; }
+  if (RX.unidSel !== String(uid)) { RX.fichaEdit = false; RX.relEdit = null; RX.distratoUid = null; }
   RX.unidSel = RX.unidSel === String(uid) ? null : String(uid);
   if (RX.unidSel === null) rxModalFechar();
   rxRenderUnid();
@@ -6087,9 +6106,11 @@ function rxFichaUnid(uid) {
   el.innerHTML = `<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px">
       <h4 style="font-size:18px;margin:0">${rxEsc(u.empreendimento)} · ${rxEsc(u.unidade)}</h4>${rxDimsTags(d, res)}
       <span class="sec-sub">${man ? 'Unidade manual' : 'ID Sienge'} ${rxEsc(u.uid)}</span>
-      <button class="mf${RX.fichaEdit ? ' active' : ''}" style="margin-left:auto" onclick="rxFichaEditar()">${RX.fichaEdit ? '✕ fechar edição' : '✎ Editar unidade'}</button>
+      ${u.cliente || ['vendida', 'permuta'].includes(String(u.situacao || '').toLowerCase()) ? `<button class="mf${RX.distratoUid === u.uid ? ' active' : ''}" style="margin-left:auto" onclick="RX.distratoUid = RX.distratoUid === '${rxEsc(u.uid)}' ? null : '${rxEsc(u.uid)}'; rxFichaUnid('${rxEsc(u.uid)}')">↺ Distrato</button>` : ''}
+      <button class="mf${RX.fichaEdit ? ' active' : ''}" style="${u.cliente || ['vendida', 'permuta'].includes(String(u.situacao || '').toLowerCase()) ? '' : 'margin-left:auto'}" onclick="rxFichaEditar()">${RX.fichaEdit ? '✕ fechar edição' : '✎ Editar unidade'}</button>
       <button class="mf" onclick="rxFecharFicha()">✕ fechar</button></div>
     <div style="font-family:'Barlow Condensed',sans-serif;font-size:13px;letter-spacing:.6px;color:var(--gold);margin-bottom:14px">${rxEsc(rxDimsTexto(d))}</div>
+    ${RX.distratoUid === u.uid ? rxDistratoForm(u) : ''}
     ${RX.fichaEdit ? `<div class="rx-box" style="border-color:var(--gold)">
     <div class="drawer-title" style="margin-bottom:8px">Editar unidade</div>
     <div class="rx-form">${rxCamposFicha(u).map(k => `<label>${RX_CAMPOS[k].rot}${rxInput(k, u[k], 'rx-f-' + k, RX_CAMPOS[k].soManual && !man, u.empreendimento)}</label>`).join('')}</div>
@@ -6111,6 +6132,7 @@ function rxFichaUnid(uid) {
       ${u.tags ? ro('Tags', String(u.tags).split(',').map(t => t.trim()).filter(Boolean).map(t => `<span class="tag tgray">${rxEsc(t)}</span>`).join(' ')) : ''}
     </div>
     ${u.observacoes ? `<div style="font-size:12px;color:var(--t2);background:var(--bg3);border:1px solid var(--b);border-radius:6px;padding:9px 11px;margin-bottom:14px;white-space:pre-wrap"><b style="display:block;font-size:10px;color:var(--t3);text-transform:uppercase;letter-spacing:.7px;font-weight:400;margin-bottom:3px">Observações</b>${rxEsc(u.observacoes)}</div>` : ''}
+    ${rxDistratosHist(u)}
     ${!rxIsBox(u) ? `<div class="g2 rx-g2" style="margin-bottom:18px">${rxRelCard(u)}${rxAtendCard(u)}</div>` : ''}
     ${(d.obra === 'pronta' || d.chaves || u.termo_vistoria || u.termo_entrega) && !rxIsBox(u) ? rxChavesCard(u, d) : ''}
     ${rxIsDacao(u) ? `<div style="font-size:12px;color:var(--t2);margin-bottom:14px">Imóvel recebido em dação${u.origem_dacao ? ` na venda da unidade <span class="tag tb" style="cursor:pointer" onclick="rxAbrirUnid('${rxEsc(u.origem_dacao)}')">${rxEsc(rxUnidRot(u.origem_dacao))}</span>` : ''}${u.endereco ? ' · ' + rxEsc(u.endereco) : ''}${rxNum(u.custo_mensal) ? ` · custa <b class="dn">${rxFmtFull(rxNum(u.custo_mensal))}/mês</b>` : ''}</div>` : ''}
@@ -6462,6 +6484,95 @@ async function rxRelSalvar(uid) {
   if (n >= 0) { RX.relEdit = null; rxFichaUnid(uid); }
 }
 function rxFichaEditar() { RX.fichaEdit = !RX.fichaEdit; if (RX.unidSel) rxFichaUnid(RX.unidSel); }
+
+// ── Distrato: a unidade volta ao estoque e o distrato fica no histórico ──
+const RX_MOTIVOS_DISTRATO = ['Inadimplência', 'Desistência do cliente', 'Troca de unidade', 'Acordo entre as partes', 'Financiamento negado', 'Outro'];
+function rxMesesEntre(a, b) {
+  if (!/^\d{4}-\d{2}-\d{2}/.test(a) || !/^\d{4}-\d{2}-\d{2}/.test(b)) return null;
+  const x = new Date(a.slice(0, 10) + 'T12:00:00'), y = new Date(b.slice(0, 10) + 'T12:00:00');
+  return Math.max(0, (y.getFullYear() - x.getFullYear()) * 12 + y.getMonth() - x.getMonth() - (y.getDate() < x.getDate() ? 1 : 0));
+}
+/** sugestões de preço para a unidade voltar ao estoque */
+function rxDistratoOpcoes(u) {
+  const hoje = rxIso(new Date()).slice(0, 7), ops = [];
+  const inc = (v, de) => RX.cubMeses.length && de ? v * rxCubDe(hoje) / rxCubDe(de) : v;
+  const lanc = String((RX.emps[u.empreendimento] || {}).data_lancamento || '').slice(0, 7);
+  if (rxNum(u.valor_lancamento)) ops.push({ k: 'lanc', rot: 'Valor de lançamento + INCC' + (lanc ? ` (${rxMesLbl(lanc)} → ${rxMesLbl(hoje)})` : ''), v: Math.round(inc(rxNum(u.valor_lancamento), lanc) * 100) / 100 });
+  const cd = String(u.contrato_data || '').slice(0, 7);
+  if (rxNum(u.contrato_valor) && cd) ops.push({ k: 'contrato', rot: `Valor do contrato + INCC (${rxMesLbl(cd)} → ${rxMesLbl(hoje)})`, v: Math.round(inc(rxNum(u.contrato_valor), cd) * 100) / 100 });
+  if (rxNum(u.valor_tabela)) ops.push({ k: 'tabela', rot: 'Manter a tabela atual', v: rxNum(u.valor_tabela) });
+  return ops;
+}
+function rxDistratoForm(u) {
+  const hoje = rxIso(new Date()), ops = rxDistratoOpcoes(u), boxes = rxIsBox(u) ? [] : rxBoxesDe(u.uid);
+  const meses = rxMesesEntre(String(u.contrato_data || ''), hoje);
+  return `<div class="rx-box" style="border-color:#e5484d">
+    <div class="drawer-title" style="margin-bottom:4px">Distrato</div>
+    <div style="font-size:12px;color:var(--t2);margin-bottom:12px">${rxEsc(u.cliente || 'Cliente sem nome')}${u.contrato_data ? ` · contrato de ${rxDataBR(String(u.contrato_data).slice(0, 10))}` : ''}${meses !== null ? ` · <b>${meses} mês(es)</b> até hoje` : ''}${rxNum(u.contrato_valor) ? ` · ${rxFmtFull(rxNum(u.contrato_valor))}` : ''}</div>
+    <div class="rx-form" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr))">
+      <label>Data do distrato<input type="date" class="rx-in" id="rx-dt-data" value="${hoje}"></label>
+      <label>Motivo<select class="rx-in" id="rx-dt-motivo"><option value="">escolha…</option>${RX_MOTIVOS_DISTRATO.map(m => `<option>${m}</option>`).join('')}</select></label>
+      <label>Valor devolvido ao cliente (R$)<input type="number" step="0.01" class="rx-in" id="rx-dt-dev" placeholder="opcional"></label>
+      <label>Multa retida (R$)<input type="number" step="0.01" class="rx-in" id="rx-dt-multa" placeholder="opcional"></label>
+    </div>
+    <label style="display:flex;flex-direction:column;gap:4px;font-size:10px;color:var(--t3);text-transform:uppercase;letter-spacing:.7px;margin-bottom:12px">Detalhes do motivo
+      <textarea class="rx-in" id="rx-dt-desc" rows="2" placeholder="Ex.: 3 parcelas em atraso, termo assinado na Clicksign em…"></textarea></label>
+    <div style="font-size:10px;color:var(--t3);text-transform:uppercase;letter-spacing:.7px;margin-bottom:6px">Preço para voltar ao estoque</div>
+    <div style="display:flex;flex-direction:column;gap:6px;font-size:12px;margin-bottom:12px">
+      ${ops.map((o, i) => `<label style="display:flex;gap:8px;align-items:center"><input type="radio" name="rx-dt-preco" value="${o.k}" data-v="${o.v}" data-rot="${rxEsc(o.rot)}" ${i === 0 ? 'checked' : ''}> ${rxEsc(o.rot)}: <b style="color:var(--t)">${rxFmtFull(o.v)}</b></label>`).join('')}
+      <label style="display:flex;gap:8px;align-items:center"><input type="radio" name="rx-dt-preco" value="manual" data-rot="manual" ${ops.length ? '' : 'checked'}> Valor manual: <input type="number" step="0.01" class="rx-in" id="rx-dt-manual" style="width:160px" placeholder="R$" onfocus="document.querySelector('input[name=rx-dt-preco][value=manual]').checked=true"></label>
+      ${ops.length ? '' : '<span style="color:var(--t3);font-size:11px">Sem valor de lançamento nem de contrato para sugerir: informe o valor.</span>'}
+    </div>
+    ${boxes.length ? `<div style="font-size:12px;margin-bottom:12px">Boxes vinculados que voltam junto para o estoque: ${boxes.map(b => `<label style="margin-right:10px"><input type="checkbox" class="rx-dt-box" value="${rxEsc(b.uid)}" checked> ${rxEsc(b.unidade)}</label>`).join('')}</div>` : ''}
+    <div style="font-size:11px;color:var(--t3);margin-bottom:10px">Ao confirmar: a unidade fica <b>disponível</b> (estoque), os dados do comprador saem da ficha, as parcelas ainda não recebidas são apagadas e o distrato fica registrado no histórico.</div>
+    <div style="display:flex;gap:8px"><button class="mf active" style="background:#e5484d;border-color:#e5484d" onclick="rxDistratar('${rxEsc(u.uid)}')">Confirmar distrato</button><button class="mf" onclick="RX.distratoUid=null;rxFichaUnid('${rxEsc(u.uid)}')">Cancelar</button></div>
+  </div>`;
+}
+async function rxDistratar(uid) {
+  const u = rxUnidPorUid(uid); if (!u) return;
+  const g = id => document.getElementById(id).value;
+  const data = g('rx-dt-data'), motivo = g('rx-dt-motivo'), descricao = g('rx-dt-desc').trim();
+  if (!data) { rxToast('Informe a data do distrato.'); return; }
+  if (!motivo) { rxToast('Escolha o motivo do distrato.'); return; }
+  const op = document.querySelector('input[name=rx-dt-preco]:checked');
+  let valor = '', criterio = '';
+  if (op && op.value === 'manual') { valor = g('rx-dt-manual'); criterio = 'manual'; if (valor === '') { rxToast('Informe o valor manual de tabela.'); return; } valor = Number(valor); }
+  else if (op) { valor = Number(op.dataset.v); criterio = op.dataset.rot; }
+  const boxes = [...document.querySelectorAll('.rx-dt-box:checked')].map(c => c.value);
+  const dev = g('rx-dt-dev'), multa = g('rx-dt-multa');
+  if (!confirm(`Distratar ${u.empreendimento} · ${u.unidade} (${u.cliente || 'cliente'})?\n\nA unidade volta ao estoque${valor !== '' ? ' com tabela de ' + rxFmtFull(valor) : ''}${boxes.length ? ' junto com ' + boxes.length + ' box(es)' : ''}.`)) return;
+  try {
+    const j = await rxPost({ acao: 'distrato', uid, data, motivo, descricao, valor_devolvido: dev, multa_retida: multa, valor_tabela: valor, criterio, boxes });
+    const meses = j.meses ?? rxMesesEntre(String(u.contrato_data || ''), data) ?? '';
+    const reg = { id: j.id || 'L' + Date.now(), data, uid, empreendimento: u.empreendimento, unidade: u.unidade, cliente: u.cliente || '', contrato_data: String(u.contrato_data || '').slice(0, 10),
+      contrato_valor: u.contrato_valor || '', meses, motivo, descricao, valor_devolvido: dev, multa_retida: multa, valor_tabela_novo: valor, criterio_tabela: criterio, boxes: boxes.join(', '), quem: rxQuem() };
+    (RX.distratos = RX.distratos || []).push(reg);
+    const limpa = ['cliente', 'contrato_valor', 'contrato_data', 'tipo_venda', 'valor_tabela_venda', 'valor_dacao', 'corretor', 'imobiliaria', 'gerente', 'campanha', 'financeiro_manual', 'escritura', 'data_escritura', 'chaves_data', 'termo_vistoria', 'termo_entrega'].concat(RX_REL);
+    const txt = `${u.cliente || 'cliente'}${meses !== '' ? ' · ' + meses + ' mês(es) de contrato' : ''} · motivo: ${motivo}${descricao ? ' (' + descricao + ')' : ''}`;
+    rxHistLocal(uid, u.empreendimento, u.unidade, 'distrato', u.cliente || '', txt);
+    [uid].concat(boxes).forEach(x => {
+      const un = rxUnidPorUid(x); if (!un) return;
+      limpa.forEach(k => { un[k] = ''; }); un.situacao = 'disponível';
+      if (x === uid && valor !== '') un.valor_tabela = valor;
+      if (x !== uid) { un.vinculada_a = ''; un.valor_vinculo = ''; rxHistLocal(x, un.empreendimento, un.unidade, 'distrato', reg.cliente, 'junto com ' + u.unidade); }
+    });
+    RX.parcM = RX.parcM.filter(p => !([uid].concat(boxes).includes(String(p.uid)) && !p.recebido_em));
+    rxRebuildRows();
+    RX.distratoUid = null;
+    rxToast(`Distrato registrado · ${u.unidade} de volta ao estoque` + (RX.demo ? ' (sem login, não grava)' : ''));
+    rxRender();
+  } catch (e) { rxToast('⚠ ' + e.message, 7000); }
+}
+function rxDistratosHist(u) {
+  const ds = (RX.distratos || []).filter(x => String(x.uid) === String(u.uid)).sort((a, b) => String(b.data).localeCompare(String(a.data)));
+  if (!ds.length) return '';
+  return `<div class="drawer-title" style="margin-bottom:8px">Distratos anteriores</div><div class="tw" style="margin-bottom:18px"><table><thead><tr><th>Data</th><th>Cliente</th><th style="text-align:right">Tempo de contrato</th><th>Motivo</th><th style="text-align:right">Contrato</th><th style="text-align:right">Devolvido</th><th style="text-align:right">Multa retida</th><th style="text-align:right">Voltou ao estoque por</th><th>Quem</th></tr></thead><tbody>
+    ${ds.map(x => `<tr><td>${rxDataBR(x.data)}</td><td><b style="color:var(--t)">${rxEsc(x.cliente || '—')}</b>${x.contrato_data ? `<div style="font-size:10px;color:var(--t3)">desde ${rxDataBR(x.contrato_data)}</div>` : ''}</td>
+      <td class="r">${x.meses !== '' && x.meses !== undefined ? rxEsc(x.meses) + ' mês(es)' : '—'}</td><td>${rxEsc(x.motivo)}${x.descricao ? `<div style="font-size:11px;color:var(--t3)">${rxEsc(x.descricao)}</div>` : ''}</td>
+      <td class="r">${rxNum(x.contrato_valor) ? rxFmtFull(rxNum(x.contrato_valor)) : '—'}</td><td class="r">${x.valor_devolvido !== '' ? rxFmtFull(rxNum(x.valor_devolvido)) : '—'}</td><td class="r">${x.multa_retida !== '' ? rxFmtFull(rxNum(x.multa_retida)) : '—'}</td>
+      <td class="r">${x.valor_tabela_novo !== '' ? rxFmtFull(rxNum(x.valor_tabela_novo)) : '—'}${x.criterio_tabela ? `<div style="font-size:10px;color:var(--t3)">${rxEsc(x.criterio_tabela)}</div>` : ''}</td><td style="color:var(--t3)">${rxEsc(x.quem || '')}</td></tr>`).join('')}
+  </tbody></table></div>`;
+}
 
 // ── Entrega das chaves (unidade pronta) ──
 function rxChavesCard(u, d) {
