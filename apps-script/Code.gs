@@ -48,6 +48,7 @@ const ABA = {
   emps: 'cad_empreendimentos',
   parcM: 'parc_receber_manual',
   vmd: 'vmd_mensal',
+  atend: 'atendimentos',
 };
 
 const COLS = ['tipo', 'status', 'data', 'vencimento', 'valor', 'juros', 'multa', 'desconto',
@@ -441,7 +442,7 @@ function montarDados_() {
   };
   return { ok: true, atualizadoEm: getMeta_('atualizado_em'), cols: COLS, parcelas, cub,
     unidades: tab(ABA.unidades), histUnidades: tab(ABA.histUnid),
-    empreendimentos: tab(ABA.emps), parcManuais: tab(ABA.parcM), vmdMensal: tab(ABA.vmd), indices: tab('indices_mensais') };
+    empreendimentos: tab(ABA.emps), parcManuais: tab(ABA.parcM), vmdMensal: tab(ABA.vmd), indices: tab('indices_mensais'), atendimentos: tab(ABA.atend) };
 }
 
 function json_(o) {
@@ -462,6 +463,7 @@ const UNID_COLS = ['uid', 'empreendimento_id', 'empreendimento', 'unidade', 'tip
   'cliente', 'cliente_id', 'titulo_receber', 'atualizado_em'];
 const UNID_MANUAIS = ['codigo_zabaleta', 'valor_lancamento', 'valor_tabela', 'financeiro_manual', 'vmd', 'vmd_valor',
   'escritura', 'data_escritura', 'matricula', 'cartorio', 'inscricao_municipal', 'iptu', 'protocolo_vmd',
+  'rel_nome', 'rel_aniversario', 'rel_trabalho', 'rel_filhos', 'rel_tipo_pessoa', 'rel_obs',
   'area_privativa_coberta', 'area_total', 'fracao_ideal', 'vinculada_a', 'valor_vinculo',
   'corretor', 'imobiliaria', 'gerente', 'tipo_venda', 'campanha', 'valor_tabela_venda', 'valor_dacao',
   'endereco', 'custo_mensal', 'origem_dacao',   // imóveis recebidos em dação (uid M-DA-...)
@@ -650,6 +652,7 @@ function doPost(e) {
     if (req.acao === 'parcelas') return json_(editarParcelas_(req.ops || [], quem));
     if (req.acao === 'empreendimento') return json_(editarEmpreendimento_(req.empreendimento, req.campos || {}, quem));
     if (req.acao === 'vmd') return json_(lancarVmd_(req.itens || [], quem));
+    if (req.acao === 'atendimentos') return json_(editarAtendimentos_(req.ops || [], quem));
     return json_({ ok: false, erro: 'ação desconhecida' });
   } catch (err) {
     return json_({ ok: false, erro: err.message });
@@ -1015,6 +1018,70 @@ function log_(msg) {
 }
 
 
+// ═══════════════════════ ATENDIMENTOS E DEMANDAS (CX) ═══════════════════════
+/**
+ * Cada linha é um atendimento ao cliente. tipo: registro (só a conversa, fica arquivada) | demanda.
+ * Demanda: setor (pos_obra | financeiro | engenharia) e status (recebida → andamento → resolvida → concluida, quando o NPS foi enviado).
+ * "log" guarda as mudanças e anotações, uma por linha.
+ */
+const ATEND_COLS = ['id', 'data', 'uid', 'empreendimento', 'unidade', 'cliente', 'canal', 'resumo', 'tipo', 'setor', 'status',
+  'responsavel', 'prazo', 'nps_nota', 'criado_em', 'quem', 'atualizado_em', 'log'];
+const ATEND_STATUS = ['registro', 'recebida', 'andamento', 'resolvida', 'concluida'];
+const ATEND_EDIT = ['data', 'canal', 'resumo', 'tipo', 'setor', 'status', 'responsavel', 'prazo', 'nps_nota'];
+
+/** ops: [{op:'add', uid, data, canal, resumo, tipo, setor, responsavel, prazo} | {op:'upd', id, campos, nota} | {op:'del', id}] */
+function editarAtendimentos_(ops, quem) {
+  const t = tabela_(ABA.atend, ATEND_COLS);
+  const u = tabela_(ABA.unidades, UNID_COLS);
+  const unid = {}; u.dados.forEach(r => { unid[String(r[u.ix.uid])] = r; });
+  const agora = new Date().toISOString(), hist = [], ids = [];
+  const hoje = Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'dd/MM/yyyy HH:mm');
+  const linha = (txt) => hoje + ' · ' + quem + ': ' + txt;
+  ops.forEach(o => {
+    if (o.op === 'add') {
+      const uid = String(o.uid || ''), x = unid[uid];
+      if (!x) throw new Error('Unidade não encontrada: ' + uid);
+      if (!String(o.resumo || '').trim()) throw new Error('Escreva o resumo do atendimento.');
+      const demanda = o.tipo === 'demanda';
+      if (demanda && !['pos_obra', 'financeiro', 'engenharia'].includes(o.setor)) throw new Error('Escolha o setor da demanda.');
+      const id = 'A' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      const r = t.cab.map(() => '');
+      const set = (k, v) => { r[t.ix[k]] = v; };
+      set('id', id); set('data', String(o.data || agora).slice(0, 10)); set('uid', uid);
+      set('empreendimento', x[u.ix.empreendimento]); set('unidade', x[u.ix.unidade]); set('cliente', x[u.ix.cliente] || o.cliente || '');
+      set('canal', String(o.canal || '')); set('resumo', String(o.resumo).trim());
+      set('tipo', demanda ? 'demanda' : 'registro'); set('setor', demanda ? o.setor : '');
+      set('status', demanda ? 'recebida' : 'registro'); set('responsavel', String(o.responsavel || '')); set('prazo', String(o.prazo || '').slice(0, 10));
+      set('criado_em', agora); set('quem', quem); set('atualizado_em', agora);
+      set('log', linha(demanda ? 'demanda aberta (' + o.setor + ')' : 'conversa registrada'));
+      t.dados.push(r); ids.push(id);
+      hist.push([agora, uid, x[u.ix.empreendimento], x[u.ix.unidade], 'atendimento', '', (demanda ? '[demanda ' + o.setor + '] ' : '') + String(o.resumo).slice(0, 140), quem]);
+    } else {
+      const i = t.dados.findIndex(r => String(r[t.ix.id]) === String(o.id));
+      if (i < 0) throw new Error('Atendimento não encontrado: ' + o.id);
+      const r = t.dados[i];
+      if (o.op === 'del') { t.dados.splice(i, 1); return; }
+      const mud = [];
+      Object.keys(o.campos || {}).forEach(k => {
+        if (!ATEND_EDIT.includes(k)) return;
+        let v = o.campos[k] === null || o.campos[k] === undefined ? '' : String(o.campos[k]);
+        if (k === 'status' && !ATEND_STATUS.includes(v)) return;
+        if (String(r[t.ix[k]] ?? '') === v) return;
+        mud.push(k === 'status' ? 'status: ' + (r[t.ix[k]] || '—') + ' → ' + v : k + ': ' + v.slice(0, 80));
+        r[t.ix[k]] = v;
+      });
+      if (o.nota) mud.push('nota: ' + String(o.nota).slice(0, 500));
+      if (!mud.length) return;
+      r[t.ix.atualizado_em] = agora;
+      r[t.ix.log] = (String(r[t.ix.log] || '') + '\n' + mud.map(linha).join('\n')).trim();
+      ids.push(String(o.id));
+    }
+  });
+  gravar_(t);
+  if (hist.length) histAppend_(hist);
+  return { ok: true, ids, agora };
+}
+
 // ═══════════════════════ IMPORTAÇÃO: planilha "Gestão Administrativa" do Miguel Zabaleta ═══════════════════════
 /**
  * Atualiza as unidades do Miguel Zabaleta a partir da planilha administrativa (dez/2026).
@@ -1070,4 +1137,16 @@ function importarAdministrativoMZ() {
   Logger.log(msg); log_('Importação adm. MZ: ' + msg);
   return msg;
 }
+/** Aniversários da planilha administrativa → rel_aniversario (os dados ficam só no Apps Script, em IMPORT_ANIV_MZ). */
+function importarAniversariosMZ() {
+  if (typeof IMPORT_ANIV_MZ === 'undefined') throw new Error('Cole IMPORT_ANIV_MZ no fim do código antes de rodar.');
+  const t = tabela_(ABA.unidades, UNID_COLS.concat(UNID_MANUAIS));
+  const atual = {}; t.dados.forEach(r => { atual[String(r[t.ix.uid])] = r; });
+  const itens = Object.keys(IMPORT_ANIV_MZ).filter(uid => atual[uid] && !String(atual[uid][t.ix.rel_aniversario] || '').trim())
+    .map(uid => ({ uid, campos: { rel_aniversario: IMPORT_ANIV_MZ[uid] } }));
+  const r = editarUnidades_(itens, 'importação planilha administrativa MZ');
+  const msg = 'Aniversários: ' + itens.length + ' unidade(s), ' + r.alterados + ' alterado(s).';
+  Logger.log(msg); log_(msg); return msg;
+}
+
 // Os dados (IMPORT_ADM_MZ) têm nomes de clientes: não ficam no GitHub, são colados só no projeto do Apps Script.
