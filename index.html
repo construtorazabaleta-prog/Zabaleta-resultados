@@ -1761,6 +1761,7 @@ td.c{text-align:center}
     <div class="card rx-kf" data-kf="vgvl" onclick="rxKF('vgvl')" title="Soma dos valores de lançamento, convertidos em CUB na data de lançamento de cada empreendimento e mostrados em R$ pelo CUB atual. Clique para filtrar a lista"><div class="klbl">VGV de lançamento</div><div class="kval" id="rx-u-k-vgvl">—</div><div class="ksub" id="rx-u-k-vgvl-s" style="line-height:1.55"></div></div>
     <div class="card green rx-kf" data-kf="vgvv" onclick="rxKF('vgvv')" title="Soma dos valores de venda, convertidos em CUB na data de cada contrato e mostrados em R$ pelo CUB atual. Clique para filtrar a lista"><div class="klbl">VGV vendido</div><div class="kval" id="rx-u-k-vgvv">—</div><div class="ksub" id="rx-u-k-vgvv-s" style="line-height:1.55"></div></div>
     <div class="card green rx-kf" data-kf="vest" onclick="rxKF('vest')" title="Clique para filtrar a lista"><div class="klbl">Valor do estoque</div><div class="kval" id="rx-u-k-vest">—</div><div class="ksub" id="rx-u-k-vest-s" style="line-height:1.55"></div></div>
+    <div class="card rx-kf" data-kf="vinc" onclick="rxKF('vinc')" title="Unidades em estoque pelo valor de lançamento corrigido pelo INCC até hoje, comparado com o valor de tabela das mesmas unidades. Clique para filtrar a lista"><div class="klbl">Estoque: lançamento + INCC</div><div class="kval" id="rx-u-k-vinc">—</div><div class="ksub" id="rx-u-k-vinc-s" style="line-height:1.55"></div></div>
     <div class="card rx-kf" data-kf="perm" onclick="rxKF('perm')" title="Clique para filtrar a lista"><div class="klbl">Permuta · Retir. lucro · Patrim.</div><div class="kval" id="rx-u-k-perm">—</div><div class="ksub" id="rx-u-k-perm-s"></div></div>
     <div class="card rx-kf" data-kf="ab" onclick="rxKF('ab')" title="Clique para filtrar a lista"><div class="klbl">A receber</div><div class="kval" id="rx-u-k-ab">—</div><div class="ksub" id="rx-u-k-ab-s"></div></div>
     <div class="card red rx-kf" data-kf="venc" onclick="rxKF('venc')" title="Clique para filtrar a lista"><div class="klbl">Vencido de clientes</div><div class="kval" id="rx-u-k-venc">—</div><div class="ksub" id="rx-u-k-venc-s"></div></div>
@@ -6068,6 +6069,7 @@ function rxRenderUnid() {
     vend: u => !rxIsBox(u) && Dk(u).com === 'vendida',
     est: u => !rxIsBox(u) && !rxIsDacao(u) && emEst(u),
     vest: u => emEst(u) && (!rxIsBox(u) || !u.vinculada_a),
+    vinc: u => emEst(u) && !rxIsDacao(u) && (!rxIsBox(u) || !u.vinculada_a) && rxNum(u.valor_lancamento) > 0,
     vgvl: u => !rxIsDacao(u) && rxNum(u.valor_lancamento) > 0,
     vgvv: u => !rxIsDacao(u) && Dk(u).com === 'vendida' && !(rxIsBox(u) && u.vinculada_a),
     perm: u => !rxIsBox(u) && ['permuta', 'retirada de lucro', 'patrimônio construtora'].includes(Dk(u).com),
@@ -6078,7 +6080,7 @@ function rxRenderUnid() {
     tr: u => !rxIsBox(u) && Dk(u).transf === 'não transferida',
     dac: u => rxIsDacao(u),
   };
-  const KF_ROT = { tot: 'Unidades', vend: 'Vendidas', est: 'Lançamento + estoque', vest: 'Valor do estoque', vgvl: 'Com valor de lançamento (VGV)', vgvv: 'Vendidas (VGV vendido)', perm: 'Permuta · retir. lucro · patrim.', ab: 'A receber',
+  const KF_ROT = { tot: 'Unidades', vend: 'Vendidas', est: 'Lançamento + estoque', vest: 'Valor do estoque', vgvl: 'Com valor de lançamento (VGV)', vinc: 'Estoque com lançamento (comparação com INCC)', vgvv: 'Vendidas (VGV vendido)', perm: 'Permuta · retir. lucro · patrim.', ab: 'A receber',
     venc: 'Vencido / inadimplente', venc30: 'Vencido até 30 dias', venc60: 'Vencido 31 a 60 dias', venc90: 'Vencido 61 a 90 dias', venc90p: 'Vencido há mais de 90 dias', vmd: 'C/ VMD', tr: 'Não transferidas', dac: 'Imóveis de dação' };
   const kf = RX.kFiltro && KF[RX.kFiltro] ? RX.kFiltro : null;
   document.querySelectorAll('.rx-kf').forEach(c => c.classList.toggle('active', !!kf && (c.dataset.kf === kf || (c.dataset.kf === 'venc' && /^venc/.test(kf)))));
@@ -6134,6 +6136,25 @@ function rxRenderUnid() {
     const semValor = uEst.concat(bEst).filter(u => !tabAtual(u)).length;
     if (semValor) linhas.push(`<span style="color:var(--gold)">${semValor} sem valor de tabela</span>`);
     document.getElementById('rx-u-k-vest-s').innerHTML = linhas.join('<br>');
+    // lançamento + INCC (até o mês atual) × valor de tabela, só das unidades em estoque que têm lançamento
+    const mesHj = hoje.slice(0, 7);
+    const lancInc = u => rxNum(u.valor_lancamento) * rxFatorIncc(lancDe(u).slice(0, 7), mesHj);
+    const comp = uEst.concat(bEst).filter(u => rxNum(u.valor_lancamento) > 0);
+    const cTab = comp.filter(u => rxNum(u.valor_tabela) > 0);
+    const totI = soma(comp, u => rxConv(lancInc(u), hoje));
+    const iT = soma(cTab, u => rxConv(lancInc(u), hoje)), tT = soma(cTab, u => rxConv(rxNum(u.valor_tabela), hoje));
+    const pct = (t, i) => i ? (t / i - 1) * 100 : 0;
+    const sinal = x => (x >= 0 ? '+' : '−') + rxFmt(Math.abs(x)).replace('-', '');
+    const fPct = x => (x >= 0 ? '+' : '') + x.toFixed(1).replace('.', ',') + '%';
+    document.getElementById('rx-u-k-vinc').textContent = rxFmt(totI);
+    const lI = [`${comp.length} de ${uEst.length + bEst.length} em estoque com lançamento`];
+    if (cTab.length) lI.push(`Tabela: <b>${rxFmt(tT)}</b> · <b style="color:${tT >= iT ? 'var(--green,#3fa66b)' : 'var(--red,#d9534f)'}">${sinal(tT - iT)} (${fPct(pct(tT, iT))})</b> sobre o INCC`);
+    const empsI = [...new Set(cTab.map(u => u.empreendimento))].sort();
+    if (empsI.length > 1) empsI.forEach(e => { const a = cTab.filter(u => u.empreendimento === e);
+      const i = soma(a, u => rxConv(lancInc(u), hoje)), t = soma(a, u => rxConv(rxNum(u.valor_tabela), hoje));
+      lI.push(`${rxEsc(rxEmpCurto(e))}: ${rxFmt(i)} → tabela ${rxFmt(t)} <b>${fPct(pct(t, i))}</b>`); });
+    if (comp.length > cTab.length) lI.push(`<span style="color:var(--gold)">${comp.length - cTab.length} sem valor de tabela para comparar</span>`);
+    document.getElementById('rx-u-k-vinc-s').innerHTML = lI.join('<br>');
   }
   {
     // VGV: cada valor vira CUB na sua data (lançamento do empreendimento / data do contrato) e é mostrado em R$ pelo CUB atual
@@ -6269,7 +6290,8 @@ function rxFichaUnid(uid) {
       ${ro('Priv. coberta', u.area_privativa_coberta ? num2(u.area_privativa_coberta) + ' m²' : '')}${ro('Área real total', u.area_total ? num2(u.area_total) + ' m²' : '')}${ro('Fração ideal', u.fracao_ideal ? num2(u.fracao_ideal) : '')}
       ${rxNum(u.valor_tabela) ? ro('Tabela atual', rxFmtFull(rxNum(u.valor_tabela)) + ' · ' + cubs(u.valor_tabela, hoje)) : ''}
       ${rxValoriz(u) ? ro('Valorização da tabela', `<span class="${rxValoriz(u).nom >= 0 ? 'up' : 'dn'}">${rxPct(rxValoriz(u).nom)}</span> nominal · <span class="${rxValoriz(u).real >= 0 ? 'up' : 'dn'}">${rxPct(rxValoriz(u).real)}</span> acima do CUB`) : ''}
-      ${ro('Lançamento em CUB', cubs(u.valor_lancamento, lanc || hoje))}${ro('Venda em CUB', cubs(u.contrato_valor, u.contrato_data || hoje))}
+      ${ro('Lançamento em CUB', cubs(u.valor_lancamento, lanc || hoje))}${rxNum(u.valor_lancamento) ? ro('Lançamento + INCC hoje', (() => { const li = rxNum(u.valor_lancamento) * rxFatorIncc((lanc || hoje).slice(0, 7), hoje.slice(0, 7)), t = rxNum(u.valor_tabela);
+        return rxFmtFull(li) + (t ? ` · tabela ${t >= li ? '+' : ''}${((t / li - 1) * 100).toFixed(1).replace('.', ',')}%` : ''); })()) : ''}${ro('Venda em CUB', cubs(u.contrato_valor, u.contrato_data || hoje))}
       ${ro('Recebido', `<span class="up">${rxFmtFull(res.rec)}</span>`)}${ro('A receber', rxFmtFull(res.ab))}${ro('Vencido', `<span class="${res.venc ? 'dn' : ''}">${rxFmtFull(res.venc)}${res.nVenc ? ' · ' + res.nVenc + ' parc.' : ''}</span>`)}
       ${RX.extrasUnid.map(c => ro(c.replace(/_/g, ' '), rxEsc(u[c]))).join('')}
       ${rxIsBox(u) ? ro('Vinculado a', u.vinculada_a ? `<span class="tag tb">${rxEsc(rxUnidRot(u.vinculada_a))}</span> ${rxEsc((rxUnidPorUid(u.vinculada_a) || {}).cliente || '')}` : 'livre')
