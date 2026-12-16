@@ -832,7 +832,7 @@ function importarParcelasSienge() {
   const quem = 'relatório Contas a Receber Sienge (16/12/2026)';
   const t = tabela_(ABA.parcM, PARC_COLS), u = tabela_(ABA.unidades, UNID_COLS.concat(UNID_MANUAIS));
   const unid = {}; u.dados.forEach(r => { unid[String(r[u.ix.uid])] = r; });
-  const ja = new Set(t.dados.map(r => (String(r[t.ix.obs]).match(/\[sienge [^\]]+\]/) || [''])[0]).filter(Boolean));
+  const ja = new Set(t.dados.map(r => { const m = String(r[t.ix.obs]).match(/\[sienge [^\]]+\]/); return m ? r[t.ix.uid] + '|' + m[0] : ''; }).filter(Boolean));
   const agora = new Date().toISOString(), porUid = {}, faltam = {};
   let novas = 0, pul = 0, soma = 0;
   const linhas = [];
@@ -850,13 +850,13 @@ function importarParcelasSienge() {
     const uid = /^M-/.test(cod) ? cod : /^N:/.test(cod) ? (porNome[cod.toLowerCase()] || cod) : 'M-ZT-' + cod;
     if (!unid[uid]) { faltam[uid] = (faltam[uid] || 0) + 1; return; }
     const tag = `[sienge ${tit}/${parc}]`;
-    if (ja.has(tag)) { pul++; return; }
+    if (ja.has(uid + '|' + tag)) { pul++; return; }
     const r = t.cab.map(() => '');
     r[t.ix.id] = 'S' + Date.now().toString(36) + k.toString(36);
     r[t.ix.uid] = uid; r[t.ix.vencimento] = `20${dt.slice(0, 2)}-${dt.slice(2, 4)}-${dt.slice(4, 6)}`; r[t.ix.valor] = Number(v);
     r[t.ix.obs] = `Sienge ${tc} ${tag}`; r[t.ix.criado_em] = agora;
     r[t.ix.indice] = idx === 'i' ? 'incc' : 'nenhum'; r[t.ix.base_mes] = "'" + (idx === 'i' ? '2026-08' : '2026-12');
-    t.dados.push(r); ja.add(tag); novas++; soma += Number(v);
+    t.dados.push(r); ja.add(uid + '|' + tag); novas++; soma += Number(v);
     porUid[uid] = porUid[uid] || [0, 0]; porUid[uid][0]++; porUid[uid][1] += Number(v);
   });
   gravar_(t);
