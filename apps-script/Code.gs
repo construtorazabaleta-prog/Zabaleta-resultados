@@ -820,13 +820,15 @@ function diagnosticoParcelas() {
   Logger.log('ids repetidos: ' + (Object.keys(cont).filter(k => cont[k] > 1).join(', ') || 'nenhum'));
 }
 
-/** Tower: cria as parcelas em aberto (a vencer e vencidas) do relatório "Contas a Receber" do Sienge (16/12/2026, Empresa 3 - SPE).
- *  Os dados (IMPORT_PARC_ZT) ficam só no editor do Apps Script, fora do GitHub. Formato por série:
+/** Cria as parcelas em aberto (a vencer e vencidas) dos relatórios "Contas a Receber por Cliente" do Sienge (16/12/2026):
+ *  Tower (centro de custo 8, SPE) e Zabaleta Office (centro de custo 1).
+ *  Os dados (IMPORT_PARC_SIENGE) ficam só no editor do Apps Script, fora do GitHub. Unidade: uid completo ("M-..."),
+ *  "N:empreendimento:nome da unidade" (dações) ou o final do uid do Tower ("531" = M-ZT-531). Formato por série:
  *  "uid|aammdd(1º venc.)|saldo|i/n|título|1ª parc|TC|qtd|passo em meses;..." (parcelas iguais seguidas viram uma série)
  *  Valor = saldo atual do Sienge; i = corrigida pelo INCC (saldo já corrigido até ago/2026: cálculo 01/10/2026 com redutor de 2 meses),
  *  n = sem correção. Pode rodar de novo: pula as parcelas que já existem (marca [sienge título/parc] na obs.). */
-function importarParcelasZT() {
-  if (typeof IMPORT_PARC_ZT === 'undefined') throw new Error('Faltam os dados IMPORT_PARC_ZT no editor.');
+function importarParcelasSienge() {
+  if (typeof IMPORT_PARC_SIENGE === 'undefined') throw new Error('Faltam os dados IMPORT_PARC_SIENGE no editor.');
   const quem = 'relatório Contas a Receber Sienge (16/12/2026)';
   const t = tabela_(ABA.parcM, PARC_COLS), u = tabela_(ABA.unidades, UNID_COLS.concat(UNID_MANUAIS));
   const unid = {}; u.dados.forEach(r => { unid[String(r[u.ix.uid])] = r; });
@@ -834,7 +836,8 @@ function importarParcelasZT() {
   const agora = new Date().toISOString(), porUid = {}, faltam = {};
   let novas = 0, pul = 0, soma = 0;
   const linhas = [];
-  IMPORT_PARC_ZT.split(';').forEach(lin => {
+  const porNome = {}; u.dados.forEach(r => { porNome[`N:${r[u.ix.empreendimento]}:${String(r[u.ix.unidade]).trim()}`.toLowerCase()] = String(r[u.ix.uid]); });
+  IMPORT_PARC_SIENGE.split(';').forEach(lin => {
     const [cod, dt, v, idx, tit, parc, tc, n, passo] = lin.split('|');
     const a0 = 2000 + Number(dt.slice(0, 2)), m0 = Number(dt.slice(2, 4)), d0 = Number(dt.slice(4, 6));
     for (let q = 0; q < Number(n || 1); q++) {
@@ -844,7 +847,7 @@ function importarParcelasZT() {
     }
   });
   linhas.forEach(([cod, dt, v, idx, tit, parc, tc], k) => {
-    const uid = /^M-/.test(cod) ? cod : 'M-ZT-' + cod;
+    const uid = /^M-/.test(cod) ? cod : /^N:/.test(cod) ? (porNome[cod.toLowerCase()] || cod) : 'M-ZT-' + cod;
     if (!unid[uid]) { faltam[uid] = (faltam[uid] || 0) + 1; return; }
     const tag = `[sienge ${tit}/${parc}]`;
     if (ja.has(tag)) { pul++; return; }
@@ -862,7 +865,7 @@ function importarParcelasZT() {
   if (hist.length) histAppend_(hist);
   const naoVend = Object.keys(porUid).filter(uid => !['vendida', 'permuta'].includes(String(unid[uid][u.ix.situacao] || '').toLowerCase()))
     .map(uid => `${unid[uid][u.ix.unidade]} (${unid[uid][u.ix.situacao] || 'sem situação'})`);
-  const msg = `Tower: ${novas} parcela(s) criada(s) em ${Object.keys(porUid).length} unidade(s), saldo R$ ${soma.toFixed(2)}; ${pul} já existiam.` +
+  const msg = `Sienge: ${novas} parcela(s) criada(s) em ${Object.keys(porUid).length} unidade(s), saldo R$ ${soma.toFixed(2)}; ${pul} já existiam.` +
     ` Sem unidade no sistema: ${JSON.stringify(faltam)}. Com parcelas mas não vendidas no sistema: ${naoVend.join(', ') || 'nenhuma'}.`;
   Logger.log(msg); log_(msg.slice(0, 500)); return msg;
 }
