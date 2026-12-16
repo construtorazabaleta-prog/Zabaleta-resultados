@@ -833,7 +833,9 @@ function importarParcelasSienge() {
   const t = tabela_(ABA.parcM, PARC_COLS), u = tabela_(ABA.unidades, UNID_COLS.concat(UNID_MANUAIS));
   const unid = {}; u.dados.forEach(r => { unid[String(r[u.ix.uid])] = r; });
   const ja = new Set(t.dados.map(r => { const m = String(r[t.ix.obs]).match(/\[sienge [^\]]+\]/); return m ? r[t.ix.uid] + '|' + m[0] : ''; }).filter(Boolean));
-  const agora = new Date().toISOString(), porUid = {}, faltam = {};
+  // unidades que já têm parcelas lançadas à mão (não vindas do Sienge) ficam de fora, para não duplicar
+  const comManual = new Set(t.dados.filter(r => !/\[sienge /.test(String(r[t.ix.obs]))).map(r => String(r[t.ix.uid])));
+  const agora = new Date().toISOString(), porUid = {}, faltam = {}, puladasManual = {};
   let novas = 0, pul = 0, soma = 0;
   const linhas = [];
   const porNome = {}; u.dados.forEach(r => { porNome[`N:${r[u.ix.empreendimento]}:${String(r[u.ix.unidade]).trim()}`.toLowerCase()] = String(r[u.ix.uid]); });
@@ -851,6 +853,7 @@ function importarParcelasSienge() {
     if (!unid[uid]) { faltam[uid] = (faltam[uid] || 0) + 1; return; }
     const tag = `[sienge ${tit}/${parc}]`;
     if (ja.has(uid + '|' + tag)) { pul++; return; }
+    if (comManual.has(uid)) { puladasManual[unid[uid][u.ix.unidade]] = (puladasManual[unid[uid][u.ix.unidade]] || 0) + 1; return; }
     const r = t.cab.map(() => '');
     r[t.ix.id] = 'S' + Date.now().toString(36) + k.toString(36);
     r[t.ix.uid] = uid; r[t.ix.vencimento] = `20${dt.slice(0, 2)}-${dt.slice(2, 4)}-${dt.slice(4, 6)}`; r[t.ix.valor] = Number(v);
@@ -866,7 +869,7 @@ function importarParcelasSienge() {
   const naoVend = Object.keys(porUid).filter(uid => !['vendida', 'permuta'].includes(String(unid[uid][u.ix.situacao] || '').toLowerCase()))
     .map(uid => `${unid[uid][u.ix.unidade]} (${unid[uid][u.ix.situacao] || 'sem situação'})`);
   const msg = `Sienge: ${novas} parcela(s) criada(s) em ${Object.keys(porUid).length} unidade(s), saldo R$ ${soma.toFixed(2)}; ${pul} já existiam.` +
-    ` Sem unidade no sistema: ${JSON.stringify(faltam)}. Com parcelas mas não vendidas no sistema: ${naoVend.join(', ') || 'nenhuma'}.`;
+    ` Puladas (unidade já tinha parcelas lançadas à mão): ${JSON.stringify(puladasManual)}. Sem unidade no sistema: ${JSON.stringify(faltam)}. Com parcelas mas não vendidas no sistema: ${naoVend.join(', ') || 'nenhuma'}.`;
   Logger.log(msg); log_(msg.slice(0, 500)); return msg;
 }
 
