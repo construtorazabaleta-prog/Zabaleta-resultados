@@ -820,6 +820,16 @@ function diagnosticoParcelas() {
   Logger.log('ids repetidos: ' + (Object.keys(cont).filter(k => cont[k] > 1).join(', ') || 'nenhum'));
 }
 
+/** Exclui (com histórico) as parcelas de uma unidade incluídas num mesmo envio (mesmo criado_em). Usado para desfazer inclusão duplicada. */
+function excluirParcelasDoEnvio_(uid, criadoEm, quem) {
+  const t = tabela_(ABA.parcM, PARC_COLS);
+  const ids = t.dados.filter(r => String(r[t.ix.uid]) === uid && String(r[t.ix.criado_em]) === criadoEm && !r[t.ix.recebido_em]).map(r => String(r[t.ix.id]));
+  if (ids.length) editarParcelas_(ids.map(id => ({ op: 'del', id })), quem);
+  const msg = `${uid}: ${ids.length} parcela(s) do envio ${criadoEm} excluída(s).`; Logger.log(msg); return msg;
+}
+/** MZ 406: série mensal incluída duas vezes em 16/12/2026 (15:07:19 e 15:07:32); exclui a segunda, a pedido do Christian. */
+function excluirDuplicadas406() { return excluirParcelasDoEnvio_('M-MZ-406', '2026-12-16T18:07:32.626Z', 'exclusão de duplicadas (pedido do Christian)'); }
+
 /** ops: [{op:'add', uid, vencimento, valor, obs} | {op:'upd', id, campos} | {op:'del', id}] */
 function editarParcelas_(ops, quem) {
   const t = tabela_(ABA.parcM, PARC_COLS);
