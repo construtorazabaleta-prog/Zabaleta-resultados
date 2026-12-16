@@ -805,6 +805,21 @@ function editarUnidades_(itens, quem) {
   return { ok: true, alterados, ignorados, agora };
 }
 
+/** Diagnóstico: lista no log as parcelas manuais das unidades com o número DIAG_UNIDADE (todas as obras) e os ids repetidos. */
+const DIAG_UNIDADE = '406';
+function diagnosticoParcelas() {
+  const t = tabela_(ABA.parcM, PARC_COLS), u = tabela_(ABA.unidades, UNID_COLS);
+  const uids = u.dados.filter(r => String(r[u.ix.unidade]).trim() === DIAG_UNIDADE).map(r => [String(r[u.ix.uid]), r[u.ix.empreendimento]]);
+  Logger.log('Cabeçalho: ' + t.cab.join(', ') + ' · linhas: ' + t.dados.length);
+  uids.forEach(([uid, emp]) => {
+    const ps = t.dados.filter(r => String(r[t.ix.uid]) === uid);
+    Logger.log(`${emp} ${DIAG_UNIDADE} (${uid}): ${ps.length} parcela(s)`);
+    ps.forEach(r => Logger.log(['P', r[t.ix.id], r[t.ix.vencimento], r[t.ix.valor], r[t.ix.indice], r[t.ix.base_mes], r[t.ix.juros], r[t.ix.recebido_em], r[t.ix.criado_em], r[t.ix.obs]].join(' | ')));
+  });
+  const cont = {}; t.dados.forEach(r => { const k = String(r[t.ix.id]); cont[k] = (cont[k] || 0) + 1; });
+  Logger.log('ids repetidos: ' + (Object.keys(cont).filter(k => cont[k] > 1).join(', ') || 'nenhum'));
+}
+
 /** ops: [{op:'add', uid, vencimento, valor, obs} | {op:'upd', id, campos} | {op:'del', id}] */
 function editarParcelas_(ops, quem) {
   const t = tabela_(ABA.parcM, PARC_COLS);
