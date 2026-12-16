@@ -820,6 +820,43 @@ function diagnosticoParcelas() {
   Logger.log('ids repetidos: ' + (Object.keys(cont).filter(k => cont[k] > 1).join(', ') || 'nenhum'));
 }
 
+/** Tower: cria as parcelas em aberto (a vencer e vencidas) do relatório "Contas a Receber" do Sienge (16/12/2026, Empresa 3 - SPE).
+ *  Os dados (IMPORT_PARC_ZT) ficam só no editor do Apps Script, fora do GitHub. Formato: "uid|aammdd|saldo|i/n|título|parc|TC;..."
+ *  Valor = saldo atual do Sienge; i = corrigida pelo INCC (saldo já corrigido até ago/2026: cálculo 01/10/2026 com redutor de 2 meses),
+ *  n = sem correção. Pode rodar de novo: pula as parcelas que já existem (marca [sienge título/parc] na obs.). */
+function importarParcelasZT() {
+  if (typeof IMPORT_PARC_ZT === 'undefined') throw new Error('Faltam os dados IMPORT_PARC_ZT no editor.');
+  const quem = 'relatório Contas a Receber Sienge (16/12/2026)';
+  const t = tabela_(ABA.parcM, PARC_COLS), u = tabela_(ABA.unidades, UNID_COLS.concat(UNID_MANUAIS));
+  const unid = {}; u.dados.forEach(r => { unid[String(r[u.ix.uid])] = r; });
+  const ja = new Set(t.dados.map(r => (String(r[t.ix.obs]).match(/\[sienge [^\]]+\]/) || [''])[0]).filter(Boolean));
+  const agora = new Date().toISOString(), porUid = {}, faltam = {};
+  let novas = 0, pul = 0, soma = 0;
+  IMPORT_PARC_ZT.split(';').forEach((lin, k) => {
+    const [cod, dt, v, idx, tit, parc, tc] = lin.split('|');
+    const uid = /^M-/.test(cod) ? cod : 'M-ZT-' + cod;
+    if (!unid[uid]) { faltam[uid] = (faltam[uid] || 0) + 1; return; }
+    const tag = `[sienge ${tit}/${parc}]`;
+    if (ja.has(tag)) { pul++; return; }
+    const r = t.cab.map(() => '');
+    r[t.ix.id] = 'S' + Date.now().toString(36) + k.toString(36);
+    r[t.ix.uid] = uid; r[t.ix.vencimento] = `20${dt.slice(0, 2)}-${dt.slice(2, 4)}-${dt.slice(4, 6)}`; r[t.ix.valor] = Number(v);
+    r[t.ix.obs] = `Sienge ${tc} ${tag}`; r[t.ix.criado_em] = agora;
+    r[t.ix.indice] = idx === 'i' ? 'incc' : 'nenhum'; r[t.ix.base_mes] = "'" + (idx === 'i' ? '2026-08' : '2026-12');
+    t.dados.push(r); ja.add(tag); novas++; soma += Number(v);
+    porUid[uid] = porUid[uid] || [0, 0]; porUid[uid][0]++; porUid[uid][1] += Number(v);
+  });
+  gravar_(t);
+  const hist = Object.keys(porUid).map(uid => [agora, uid, unid[uid][u.ix.empreendimento], unid[uid][u.ix.unidade], 'parcela', '',
+    `${porUid[uid][0]} parcela(s) em aberto importada(s) do Sienge · saldo R$ ${porUid[uid][1].toFixed(2)}`, quem]);
+  if (hist.length) histAppend_(hist);
+  const naoVend = Object.keys(porUid).filter(uid => !['vendida', 'permuta'].includes(String(unid[uid][u.ix.situacao] || '').toLowerCase()))
+    .map(uid => `${unid[uid][u.ix.unidade]} (${unid[uid][u.ix.situacao] || 'sem situação'})`);
+  const msg = `Tower: ${novas} parcela(s) criada(s) em ${Object.keys(porUid).length} unidade(s), saldo R$ ${soma.toFixed(2)}; ${pul} já existiam.` +
+    ` Sem unidade no sistema: ${JSON.stringify(faltam)}. Com parcelas mas não vendidas no sistema: ${naoVend.join(', ') || 'nenhuma'}.`;
+  Logger.log(msg); log_(msg.slice(0, 500)); return msg;
+}
+
 /** Exclui (com histórico) as parcelas de uma unidade incluídas num mesmo envio (mesmo criado_em). Usado para desfazer inclusão duplicada. */
 function excluirParcelasDoEnvio_(uid, criadoEm, quem) {
   const t = tabela_(ABA.parcM, PARC_COLS);
