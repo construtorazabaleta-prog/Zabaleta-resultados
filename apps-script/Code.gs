@@ -821,7 +821,8 @@ function diagnosticoParcelas() {
 }
 
 /** Tower: cria as parcelas em aberto (a vencer e vencidas) do relatório "Contas a Receber" do Sienge (16/12/2026, Empresa 3 - SPE).
- *  Os dados (IMPORT_PARC_ZT) ficam só no editor do Apps Script, fora do GitHub. Formato: "uid|aammdd|saldo|i/n|título|parc|TC;..."
+ *  Os dados (IMPORT_PARC_ZT) ficam só no editor do Apps Script, fora do GitHub. Formato por série:
+ *  "uid|aammdd(1º venc.)|saldo|i/n|título|1ª parc|TC|qtd|passo em meses;..." (parcelas iguais seguidas viram uma série)
  *  Valor = saldo atual do Sienge; i = corrigida pelo INCC (saldo já corrigido até ago/2026: cálculo 01/10/2026 com redutor de 2 meses),
  *  n = sem correção. Pode rodar de novo: pula as parcelas que já existem (marca [sienge título/parc] na obs.). */
 function importarParcelasZT() {
@@ -832,8 +833,17 @@ function importarParcelasZT() {
   const ja = new Set(t.dados.map(r => (String(r[t.ix.obs]).match(/\[sienge [^\]]+\]/) || [''])[0]).filter(Boolean));
   const agora = new Date().toISOString(), porUid = {}, faltam = {};
   let novas = 0, pul = 0, soma = 0;
-  IMPORT_PARC_ZT.split(';').forEach((lin, k) => {
-    const [cod, dt, v, idx, tit, parc, tc] = lin.split('|');
+  const linhas = [];
+  IMPORT_PARC_ZT.split(';').forEach(lin => {
+    const [cod, dt, v, idx, tit, parc, tc, n, passo] = lin.split('|');
+    const a0 = 2000 + Number(dt.slice(0, 2)), m0 = Number(dt.slice(2, 4)), d0 = Number(dt.slice(4, 6));
+    for (let q = 0; q < Number(n || 1); q++) {
+      const mm = m0 - 1 + q * Number(passo || 1), a = a0 + Math.floor(mm / 12), m = mm % 12 + 1;
+      const ult = new Date(a, m, 0).getDate();
+      linhas.push([cod, `${String(a).slice(2)}${String(m).padStart(2, '0')}${String(Math.min(d0, ult)).padStart(2, '0')}`, v, idx, tit, String(Number(parc) + q), tc]);
+    }
+  });
+  linhas.forEach(([cod, dt, v, idx, tit, parc, tc], k) => {
     const uid = /^M-/.test(cod) ? cod : 'M-ZT-' + cod;
     if (!unid[uid]) { faltam[uid] = (faltam[uid] || 0) + 1; return; }
     const tag = `[sienge ${tit}/${parc}]`;
