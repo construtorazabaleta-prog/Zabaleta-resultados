@@ -5860,6 +5860,9 @@ async function rxSalvarUnid(itens, msgOk) {
   } catch (e) { rxToast('⚠ ' + e.message, 6000); return -1; }
 }
 async function rxSalvarParcelas(ops, msgOk) {
+  if (RX.salvandoParc) { rxToast('Ainda salvando as parcelas anteriores… aguarde.'); return; }
+  RX.salvandoParc = true;
+  rxToast(`Salvando ${ops.length} parcela(s)…`, 20000);
   try {
     const j = await rxPost({ acao: 'parcelas', ops });
     let k = 0;
@@ -5880,6 +5883,7 @@ async function rxSalvarParcelas(ops, msgOk) {
     rxToast((msgOk || 'Parcelas salvas') + (RX.demo ? ' (sem login, não grava)' : ''));
     rxRender();
   } catch (e) { rxToast('⚠ ' + e.message, 6000); }
+  finally { RX.salvandoParc = false; }
 }
 
 // ── seleção e edição em massa ──
@@ -7115,6 +7119,10 @@ function rxAddParcelas(uid) {
     const dt = new Date(a, m - 1 + i * per, Math.min(d, ult));
     ops.push({ op: 'add', uid, vencimento: rxIso(dt), valor, obs, indice, base_mes, juros: juros === '' ? '' : Number(juros) });
   }
+  // evita incluir de novo parcelas iguais (mesmo vencimento e valor) às que a unidade já tem
+  const ja = new Set((RX.parcM || []).filter(p => String(p.uid) === String(uid)).map(p => String(p.vencimento).slice(0, 10) + '|' + rxNum(p.valor).toFixed(2)));
+  const rep = ops.filter(o => ja.has(o.vencimento + '|' + rxNum(o.valor).toFixed(2))).length;
+  if (rep && !confirm(`${rep} dessas ${ops.length} parcela(s) já existem nesta unidade (mesmo vencimento e valor).\n\nPara mudar índice ou juros de parcelas que já existem, marque as caixinhas e use a barra de alteração em lote.\n\nIncluir mesmo assim (vai duplicar)?`)) return;
   rxSalvarParcelas(ops, `${qtd} parcela(s) incluída(s)`);
 }
 function rxParcSel() { return [...document.querySelectorAll('.rx-pl-ck:checked')].map(c => c.value); }
