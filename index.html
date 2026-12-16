@@ -5651,16 +5651,24 @@ function rxDifIncTd(u, conv) {
   const d = t - li, pc = (t / li - 1) * 100;
   return `<td class="r ${d >= 0 ? 'up' : 'dn'}" title="Tabela ${rxFmtFull(conv(t))} − lançamento + INCC ${rxFmtFull(conv(li))}">${d >= 0 ? '+' : '−'}${rxFmtFull(Math.abs(conv(d))).replace('-', '')} <span style="font-size:10px;opacity:.8">${pc >= 0 ? '+' : ''}${pc.toFixed(1).replace('.', ',')}%</span></td>`;
 }
-function rxCorrigida(p, alvoMes) { return rxNum(p.valor) * rxFatorCorrecao(p.indice || 'padrao', p.base, alvoMes, p.entrega); }
+/** Meses entre dois meses aaaa-mm (0 se alvo <= base). */
+function rxNMeses(base, alvo) { if (!base || !alvo || alvo <= base) return 0; const [a1, m1] = base.split('-').map(Number), [a2, m2] = alvo.split('-').map(Number); return (a2 - a1) * 12 + (m2 - m1); }
+/** Valor corrigido: índice da parcela × juro compensatório (% a.m., composto) desde o mês-base. */
+function rxCorrigida(p, alvoMes) {
+  const j = rxNum(p.juros);
+  return rxNum(p.valor) * rxFatorCorrecao(p.indice || 'padrao', p.base, alvoMes, p.entrega) * (j ? Math.pow(1 + j / 100, rxNMeses(p.base, alvoMes)) : 1);
+}
+/** Rótulo do índice + juro compensatório, ex.: "INCC + 0,5% a.m.". */
+function rxIndiceRot(indice, juros) { const j = rxNum(juros); return (RX_INDICES[indice] || indice || '—') + (j ? ` + ${String(j).replace('.', ',')}% a.m.` : ''); }
 function rxRebuildRows() {
   const porUid = {}; RX.unidades.forEach(u => { porUid[String(u.uid)] = u; });
   const man = (RX.parcM || []).filter(p => p.vencimento).map(p => {
     const u = porUid[String(p.uid)] || {}, rec = !!p.recebido_em;
     const base = String(p.base_mes || '').replace(/^'/, '').slice(0, 7) || String(u.contrato_data || '').slice(0, 7) || String(p.vencimento).slice(0, 7);
-    const o = { valor: p.valor, indice: p.indice || 'padrao', base, entrega: rxEntregaMes(u.empreendimento) };
+    const o = { valor: p.valor, indice: p.indice || 'padrao', base, entrega: rxEntregaMes(u.empreendimento), juros: rxNum(p.juros) };
     const vc = rec ? null : rxCorrigida(o, rxIso(new Date()).slice(0, 7));
     return { t: 'R', s: rec ? 'B' : 'A', d: String(rec ? p.recebido_em : p.vencimento).slice(0, 10), venc: String(p.vencimento).slice(0, 10),
-      v: rec ? (rxNum(p.valor_recebido) || rxNum(p.valor)) : rxNum(p.valor), vc, nominal: rxNum(p.valor), indice: o.indice, base, j: 0, m: 0, desc: 0,
+      v: rec ? (rxNum(p.valor_recebido) || rxNum(p.valor)) : rxNum(p.valor), vc, nominal: rxNum(p.valor), indice: o.indice, juros: o.juros, base, j: 0, m: 0, desc: 0,
       emp: 'Zabaleta', obra: u.empreendimento || '—', cp: u.cliente || '—', doc: '', cat: 'Vendas', tit: 'M:' + p.uid, pid: p.id };
   });
   RX.rows = (RX.rowsBase || []).concat(man);
@@ -5859,7 +5867,7 @@ async function rxSalvarParcelas(ops, msgOk) {
       const u = RX.unidades.find(x => String(x.uid) === String(o.uid || (RX.parcM.find(p => p.id === o.id) || {}).uid)) || {};
       if (o.op === 'add') {
         const id = (j.ids && j.ids[k++]) || ('L' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5));
-        RX.parcM.push({ id, uid: o.uid, vencimento: o.vencimento, valor: o.valor, recebido_em: '', valor_recebido: '', obs: o.obs || '', indice: o.indice || 'padrao', base_mes: o.base_mes || '' });
+        RX.parcM.push({ id, uid: o.uid, vencimento: o.vencimento, valor: o.valor, recebido_em: '', valor_recebido: '', obs: o.obs || '', indice: o.indice || 'padrao', base_mes: o.base_mes || '', juros: o.juros ?? '' });
         rxHistLocal(u.uid, u.empreendimento, u.unidade, 'parcela', '', `incluída: venc ${o.vencimento} · R$ ${rxNum(o.valor).toFixed(2)}`);
       } else {
         const i = RX.parcM.findIndex(p => p.id === o.id); if (i < 0) return;
@@ -6435,18 +6443,29 @@ function rxFichaUnid(uid) {
           <select class="rx-in" id="rx-p-per"><option value="1">mensais</option><option value="3">trimestrais</option><option value="6">semestrais</option><option value="12">anuais</option></select>
           <input class="rx-in" id="rx-p-obs" placeholder="Obs. (ex.: anual, chaves)" style="width:150px">
           corrigir por <select class="rx-in" id="rx-p-idx">${Object.entries(RX_INDICES).map(([k, r]) => `<option value="${k}">${r}</option>`).join('')}</select>
+          + juros <input type="number" step="0.01" min="0" class="rx-in" id="rx-p-juros" placeholder="0" style="width:62px" title="Juro compensatório em % ao mês, somado ao índice (ex.: 0,5 = INCC + 0,5% a.m.)">% a.m.
           desde <input type="month" class="rx-in" id="rx-p-base" value="${String(u.contrato_data || '').slice(0, 7) || hoje.slice(0, 7)}" title="Mês-base da correção (normalmente o do contrato)">
           <button class="mf active" onclick="rxAddParcelas('${rxEsc(uid)}')">+ Incluir</button></div>` : '<div style="font-size:11px;color:var(--t3);margin-bottom:8px">Parcelas desta unidade vêm do Sienge.</div>'}
-        <div class="tw" style="max-height:360px;overflow-y:auto"><table><thead><tr><th>Venc.</th><th>Situação</th><th style="text-align:right">Valor</th><th>Índice</th><th style="text-align:right">Corrigido hoje</th><th>Baixa</th>${man ? '<th></th>' : ''}</tr></thead><tbody>
+        ${man && parc.length ? `<div id="rx-pl-bar" style="display:none;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px;padding:8px;border-radius:8px;background:var(--red3);font-size:11px;color:var(--t2)">
+          <b id="rx-pl-n" style="color:var(--t)">0</b> selecionada(s) · mudar só o que preencher:
+          <select class="rx-in" id="rx-pl-idx"><option value="">índice —</option>${Object.entries(RX_INDICES).map(([k, r]) => `<option value="${k}">${r}</option>`).join('')}</select>
+          juros <input type="number" step="0.01" min="0" class="rx-in" id="rx-pl-juros" placeholder="—" style="width:60px" title="% ao mês. 0 tira o juro compensatório">% a.m.
+          desde <input type="month" class="rx-in" id="rx-pl-base" title="Mês-base da correção">
+          valor <input type="number" step="0.01" class="rx-in" id="rx-pl-valor" placeholder="R$" style="width:100px">
+          dia venc. <input type="number" min="1" max="31" class="rx-in" id="rx-pl-dia" placeholder="—" style="width:52px">
+          <input class="rx-in" id="rx-pl-obs" placeholder="Obs." style="width:110px">
+          <button class="mf active" onclick="rxParcLote('${rxEsc(uid)}')">Aplicar</button>
+          <button class="mf" onclick="rxParcLoteDel()">✕ Excluir</button></div>` : ''}
+        <div class="tw" style="max-height:360px;overflow-y:auto"><table><thead><tr>${man && parc.length ? '<th style="width:24px"><input type="checkbox" onclick="document.querySelectorAll(\'.rx-pl-ck\').forEach(c => c.checked = this.checked); rxParcSelAtualiza()" title="Selecionar todas"></th>' : ''}<th>Venc.</th><th>Situação</th><th style="text-align:right">Valor</th><th>Índice</th><th style="text-align:right">Corrigido hoje</th><th>Baixa</th>${man ? '<th></th>' : ''}</tr></thead><tbody>
         ${parc.length ? parc.map(p => {
           const st = p.s === 'B' ? '<span class="tag tg">recebida</span>' : p.d < hoje ? '<span class="tag tr2">vencida</span>' : '<span class="tag tgray">a vencer</span>';
           const acao = !man ? '' : p.s === 'B'
             ? `<td style="white-space:nowrap"><button class="mf" onclick="rxParcOp('upd','${p.pid}',{recebido_em:'',valor_recebido:''})">desfazer</button> <button class="mf" onclick="rxParcDel('${p.pid}')">✕</button></td>`
             : `<td style="white-space:nowrap"><input type="date" class="rx-in" id="rx-pr-${p.pid}" value="${hoje}" style="width:130px"> <button class="mf active" onclick="rxParcReceber('${p.pid}')">✓ receber</button> <button class="mf" onclick="rxParcDel('${p.pid}')">✕</button></td>`;
-          return `<tr><td>${rxDiaLbl(p.venc)}/${p.venc.slice(2, 4)}</td><td>${st}</td><td class="r">${rxFmtFull(rxConv(p.s === 'B' ? p.v : (p.nominal ?? p.v), p.d))}</td>
-            <td style="color:var(--t3);font-size:11px">${p.indice ? rxEsc(RX_INDICES[p.indice] || p.indice) + (p.base ? ' · base ' + rxMesLbl(p.base) : '') : '—'}</td>
+          return `<tr>${man ? `<td><input type="checkbox" class="rx-pl-ck" value="${p.pid}" onclick="rxParcSelAtualiza()"></td>` : ''}<td>${rxDiaLbl(p.venc)}/${p.venc.slice(2, 4)}</td><td>${st}</td><td class="r">${rxFmtFull(rxConv(p.s === 'B' ? p.v : (p.nominal ?? p.v), p.d))}</td>
+            <td style="color:var(--t3);font-size:11px">${p.indice ? rxEsc(rxIndiceRot(p.indice, p.juros)) + (p.base ? ' · base ' + rxMesLbl(p.base) : '') : '—'}</td>
             <td class="r">${p.s === 'B' ? '—' : rxFmtFull(rxConv(p.vc ?? p.v, hoje))}</td><td>${p.s === 'B' ? rxDiaLbl(p.d) + '/' + p.d.slice(2, 4) : '—'}</td>${acao}</tr>`;
-        }).join('') : `<tr><td colspan="${man ? 7 : 6}" style="color:var(--t3)">Nenhuma parcela.</td></tr>`}</tbody></table></div></div>
+        }).join('') : `<tr><td colspan="${man ? 8 : 6}" style="color:var(--t3)">Nenhuma parcela.</td></tr>`}</tbody></table></div></div>
       <div><div class="drawer-title" style="margin-bottom:8px">Histórico</div><div class="tw" style="max-height:420px;overflow-y:auto"><table><thead><tr><th>Data</th><th>Campo</th><th>De</th><th>Para</th><th>Quem</th></tr></thead><tbody>
         ${hist.length ? hist.map(h => `<tr><td>${rxDiaLbl(String(h.data).slice(0, 10))}/${String(h.data).slice(2, 4)}</td><td>${String(h.uid) !== String(u.uid) ? rxEsc(h.unidade) + ': ' : ''}${rxEsc((RX_CAMPOS[h.campo] || {}).rot || (/^vmd \d{4}-\d{2}$/.test(h.campo) ? 'VMD ' + rxMesLbl(h.campo.slice(4)) : String(h.campo).replace(/_/g, ' ')))}</td><td>${rxEsc(h.campo === 'vinculada_a' ? rxUnidRot(h.de) : h.de)}</td><td style="color:var(--t)">${rxEsc(h.campo === 'vinculada_a' ? (h.para ? rxUnidRot(h.para) : 'sem vínculo') : h.para)}</td><td style="color:var(--t3)">${rxEsc(h.quem || '')}</td></tr>`).join('')
           : '<tr><td colspan="5" style="color:var(--t3)">Sem mudanças registradas.</td></tr>'}</tbody></table></div></div>
@@ -7088,22 +7107,54 @@ function rxAddParcelas(uid) {
   const valor = Number(document.getElementById('rx-p-valor').value), venc = document.getElementById('rx-p-venc').value;
   const per = Number(document.getElementById('rx-p-per').value), obs = document.getElementById('rx-p-obs').value;
   const indice = document.getElementById('rx-p-idx').value, base_mes = document.getElementById('rx-p-base').value;
+  const juros = String(document.getElementById('rx-p-juros').value || '').replace(',', '.');
   if (!valor || !venc) { rxToast('Informe o valor e o 1º vencimento.'); return; }
   const [a, m, d] = venc.split('-').map(Number), ops = [];
   for (let i = 0; i < qtd; i++) {
     const ult = new Date(a, m - 1 + i * per + 1, 0).getDate();
     const dt = new Date(a, m - 1 + i * per, Math.min(d, ult));
-    ops.push({ op: 'add', uid, vencimento: rxIso(dt), valor, obs, indice, base_mes });
+    ops.push({ op: 'add', uid, vencimento: rxIso(dt), valor, obs, indice, base_mes, juros: juros === '' ? '' : Number(juros) });
   }
   rxSalvarParcelas(ops, `${qtd} parcela(s) incluída(s)`);
+}
+function rxParcSel() { return [...document.querySelectorAll('.rx-pl-ck:checked')].map(c => c.value); }
+function rxParcSelAtualiza() {
+  const n = rxParcSel().length, bar = document.getElementById('rx-pl-bar'); if (!bar) return;
+  bar.style.display = n ? 'flex' : 'none'; document.getElementById('rx-pl-n').textContent = n;
+}
+/** Altera em lote só os campos preenchidos na barra, nas parcelas marcadas. */
+function rxParcLote(uid) {
+  const ids = rxParcSel(); if (!ids.length) return;
+  const g = id => document.getElementById(id).value;
+  const campos = {};
+  if (g('rx-pl-idx')) campos.indice = g('rx-pl-idx');
+  if (g('rx-pl-juros') !== '') campos.juros = Number(String(g('rx-pl-juros')).replace(',', '.'));
+  if (g('rx-pl-base')) campos.base_mes = g('rx-pl-base');
+  if (g('rx-pl-valor') !== '') campos.valor = Number(g('rx-pl-valor'));
+  if (g('rx-pl-obs')) campos.obs = g('rx-pl-obs');
+  const dia = parseInt(g('rx-pl-dia') || '', 10);
+  if (!Object.keys(campos).length && !dia) { rxToast('Preencha o que quer mudar.'); return; }
+  const ops = ids.map(id => {
+    const p = (RX.parcM || []).find(x => x.id === id) || {}, c = Object.assign({}, campos);
+    if (dia) { const [a, m] = String(p.vencimento).slice(0, 7).split('-').map(Number), ult = new Date(a, m, 0).getDate();
+      c.vencimento = `${a}-${String(m).padStart(2, '0')}-${String(Math.min(dia, ult)).padStart(2, '0')}`; }
+    return { op: 'upd', id, campos: c };
+  });
+  const oque = Object.keys(campos).map(k => ({ indice: 'índice', juros: 'juros', base_mes: 'mês-base', valor: 'valor', obs: 'obs.' }[k])).concat(dia ? ['dia do vencimento'] : []).join(', ');
+  if (!confirm(`Alterar ${oque} em ${ids.length} parcela(s)?`)) return;
+  rxSalvarParcelas(ops, `${ids.length} parcela(s) alterada(s)`);
+}
+function rxParcLoteDel() {
+  const ids = rxParcSel(); if (!ids.length) return;
+  if (confirm(`Excluir ${ids.length} parcela(s)? Fica registrado no histórico.`)) rxSalvarParcelas(ids.map(id => ({ op: 'del', id })), `${ids.length} parcela(s) excluída(s)`);
 }
 function rxParcOp(op, id, campos) { rxSalvarParcelas([{ op, id, campos }]); }
 function rxParcReceber(id) {
   const p = RX.parcM.find(x => x.id === id); if (!p) return;
   const dt = document.getElementById('rx-pr-' + id).value || rxIso(new Date());
   const r = RX.rows.find(x => x.pid === id), u = rxUnidPorUid(p.uid) || {};
-  const valor = r ? Math.round(rxCorrigida({ valor: p.valor, indice: r.indice, base: r.base, entrega: rxEntregaMes(u.empreendimento) }, dt.slice(0, 7)) * 100) / 100 : rxNum(p.valor);
-  const v = prompt(`Valor recebido (corrigido por ${RX_INDICES[(r || {}).indice] || 'índice'} até ${rxMesLbl(dt.slice(0, 7))}):`, String(valor).replace('.', ','));
+  const valor = r ? Math.round(rxCorrigida({ valor: p.valor, indice: r.indice, base: r.base, entrega: rxEntregaMes(u.empreendimento), juros: r.juros }, dt.slice(0, 7)) * 100) / 100 : rxNum(p.valor);
+  const v = prompt(`Valor recebido (corrigido por ${r ? rxIndiceRot(r.indice, r.juros) : 'índice'} até ${rxMesLbl(dt.slice(0, 7))}):`, String(valor).replace('.', ','));
   if (v === null) return;
   rxSalvarParcelas([{ op: 'upd', id, campos: { recebido_em: dt, valor_recebido: rxNum(v) } }], 'Parcela recebida');
 }

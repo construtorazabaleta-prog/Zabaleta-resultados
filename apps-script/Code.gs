@@ -478,7 +478,8 @@ const HIST_COLS = ['data', 'uid', 'empreendimento', 'unidade', 'campo', 'de', 'p
 const EMP_COLS = ['empreendimento', 'sigla', 'data_lancamento', 'data_habite_se', 'data_entrega', 'observacoes', 'ordem'];
 // indice: padrao (INCC até a entrega, IGP-M + 1% a.m. depois) | incc | igpm1 (IGP-M + 1% a.m.) | igpm | nenhum
 // base_mes: mês-base da correção (aaaa-mm), normalmente o mês do contrato
-const PARC_COLS = ['id', 'uid', 'vencimento', 'valor', 'recebido_em', 'valor_recebido', 'obs', 'criado_em', 'indice', 'base_mes'];
+// juros: juro compensatório em % ao mês, somado ao índice (ex.: INCC + 0,5% a.m.)
+const PARC_COLS = ['id', 'uid', 'vencimento', 'valor', 'recebido_em', 'valor_recebido', 'obs', 'criado_em', 'indice', 'base_mes', 'juros'];
 const VMD_COLS = ['uid', 'mes', 'valor', 'obs', 'lancado_em', 'quem'];
 const ESCRITURA_OPCOES = ['não', 'em andamento', 'escriturada'];
 const UNID_RASTREAR = ['situacao', 'cliente', 'contrato_id', 'contrato_valor', 'contrato_situacao'];
@@ -810,7 +811,7 @@ function editarParcelas_(ops, quem) {
   const u = tabela_(ABA.unidades, UNID_COLS);
   const unid = {}; u.dados.forEach(r => { unid[String(r[u.ix.uid])] = r; });
   const agora = new Date().toISOString(), hist = [], ids = [];
-  const desc = r => `venc ${r[t.ix.vencimento]} · R$ ${num_(r[t.ix.valor]).toFixed(2)}` + (r[t.ix.recebido_em] ? ` · recebida ${r[t.ix.recebido_em]}` : '');
+  const desc = r => `venc ${r[t.ix.vencimento]} · R$ ${num_(r[t.ix.valor]).toFixed(2)} · ${r[t.ix.indice] || 'padrao'}` + (num_(r[t.ix.juros]) ? ` + ${num_(r[t.ix.juros])}% a.m.` : '') + (r[t.ix.recebido_em] ? ` · recebida ${r[t.ix.recebido_em]}` : '');
   const h = (uid, de, para) => { const x = unid[uid] || []; hist.push([agora, uid, x[u.ix.empreendimento] || '', x[u.ix.unidade] || '', 'parcela', de, para, quem]); };
   ops.forEach(o => {
     if (o.op === 'add') {
@@ -821,6 +822,7 @@ function editarParcelas_(ops, quem) {
       r[t.ix.id] = id; r[t.ix.uid] = uid; r[t.ix.vencimento] = iso_(o.vencimento); r[t.ix.valor] = num_(o.valor);
       r[t.ix.obs] = String(o.obs || ''); r[t.ix.criado_em] = agora;
       r[t.ix.indice] = String(o.indice || 'padrao'); r[t.ix.base_mes] = "'" + String(o.base_mes || '').slice(0, 7);
+      r[t.ix.juros] = o.juros === '' || o.juros == null ? '' : num_(o.juros);
       t.dados.push(r); ids.push(id);
       h(uid, '', 'incluída: ' + desc(t.dados[t.dados.length - 1]));
     } else {
@@ -829,7 +831,8 @@ function editarParcelas_(ops, quem) {
       const antes = desc(t.dados[i]), uid = String(t.dados[i][t.ix.uid]);
       if (o.op === 'del') { t.dados.splice(i, 1); h(uid, antes, 'excluída'); return; }
       Object.keys(o.campos || {}).forEach(k => {
-        if (!['vencimento', 'valor', 'recebido_em', 'valor_recebido', 'obs', 'indice', 'base_mes'].includes(k)) return;
+        if (!['vencimento', 'valor', 'recebido_em', 'valor_recebido', 'obs', 'indice', 'base_mes', 'juros'].includes(k)) return;
+        if (k === 'juros') { t.dados[i][t.ix.juros] = o.campos[k] === '' || o.campos[k] == null ? '' : num_(o.campos[k]); return; }
         if (k === 'indice') { t.dados[i][t.ix.indice] = String(o.campos[k] || 'padrao'); return; }
         if (k === 'base_mes') { t.dados[i][t.ix.base_mes] = "'" + String(o.campos[k] || '').slice(0, 7); return; }
         t.dados[i][t.ix[k]] = ['vencimento', 'recebido_em'].includes(k) ? (o.campos[k] ? iso_(o.campos[k]) : '') : valorCampo_(k, o.campos[k]);
