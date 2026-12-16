@@ -1722,6 +1722,7 @@ td.c{text-align:center}
   .rx-stag{display:inline-block;padding:1px 6px;border-radius:3px;font-size:9.5px;font-weight:700;letter-spacing:.3px;text-transform:uppercase;color:#fff;background:var(--sc)}
   .rx-cli-dem{color:#e8913a !important;font-weight:600}
   tr.rx-row-dem>td{background:rgba(232,145,58,.16)}tr.rx-row-dem>td:first-child{box-shadow:inset 5px 0 0 #e8913a}
+  .rx-selk{margin-top:4px;padding:3px 6px;border-radius:6px;background:var(--red3);color:var(--t);font-size:11px;line-height:1.4}
   tr.rx-row-inad>td{background:rgba(229,72,77,.16)}tr.rx-row-inad>td:first-child{box-shadow:inset 5px 0 0 #e5484d}
   tr.rx-row-dem:hover>td{background:rgba(232,145,58,.26)}tr.rx-row-inad:hover>td{background:rgba(229,72,77,.26)}.rx-cli-inad{color:#e5484d !important;font-weight:600}
   .rx-rel{background:var(--bg3);border:1px solid var(--b);border-radius:8px;padding:14px;margin-bottom:0}
@@ -5636,6 +5637,8 @@ function rxLancInc(u) {
   return v * rxFatorIncc(dl, hoje.slice(0, 7));
 }
 /** Célula "lançamento + INCC"; avisa quando o empreendimento não tem data de lançamento (aí não há correção). */
+/** Valor atualizado de uma unidade: tabela atual; sem tabela, o lançamento + INCC. */
+function rxValorAtual(u) { return rxNum(u.valor_tabela) || rxLancInc(u) || 0; }
 function rxLancIncTd(u, conv) {
   const li = rxLancInc(u); if (!li) return '<td class="r">—</td>';
   const semData = !String((RX.emps[u.empreendimento] || {}).data_lancamento || '').trim();
@@ -6226,6 +6229,17 @@ function rxRenderUnid() {
   }
   const nC = c => perm.filter(u => D(u).com === c).length;
   set('rx-u-k-perm', perm.length, `${nC('permuta')} permuta · ${nC('retirada de lucro')} retir. · ${nC('patrimônio construtora')} patrim.`);
+  {
+    // valor atualizado: tabela atual (ou lançamento + INCC quando não tem tabela), incluindo os boxes vinculados
+    const vAt = u => rxValorAtual(u) + rxBoxesDe(u.uid).reduce((a, b) => a + rxValorAtual(b), 0);
+    const cats = [['permuta', 'permuta'], ['retirada de lucro', 'retir.'], ['patrimônio construtora', 'patrim.']];
+    const tot = soma(perm, u => rxConv(vAt(u), hoje)), sem = perm.filter(u => !vAt(u)).length;
+    const lp = [`${nC('permuta')} permuta · ${nC('retirada de lucro')} retir. · ${nC('patrimônio construtora')} patrim.`, `Valor atualizado: <b>${rxFmt(tot)}</b>`]
+      .concat(cats.filter(([c]) => nC(c)).map(([c, r]) => `${r}: ${rxFmt(soma(perm.filter(u => D(u).com === c), u => rxConv(vAt(u), hoje)))}`));
+    if (sem) lp.push(`<span style="color:var(--gold)">${sem} sem tabela nem lançamento</span>`);
+    document.getElementById('rx-u-k-perm-s').innerHTML = lp.join('<br>');
+    document.getElementById('rx-u-k-perm-s').style.lineHeight = '1.55';
+  }
   set('rx-u-k-ab', rxFmt(soma(todas, u => R(u).ab)), `corrigido · nominal ${rxFmt(soma(todas, u => R(u).abNom))} · ${lista.filter(u => R(u).nAb > 0).length} unidade(s) · ${soma(todas, u => R(u).nAb)} parcela(s)`);
   const inad = lista.filter(u => R(u).venc > 0);
   set('rx-u-k-venc', rxFmt(soma(todas, u => R(u).venc)), `${inad.length} unidade(s) com atraso`);
@@ -6241,6 +6255,20 @@ function rxRenderUnid() {
   set('rx-u-k-vmd', rxFmt(soma(vmdTodas, u => rxConv(rxNum(u.vmd_valor), hoje))), `${cvmd.length} unidade(s) c/ VMD` + (vmdTodas.length > cvmd.length ? ` · +${vmdTodas.length - cvmd.length} box` : ''));
   set('rx-u-k-tr', ntr.length, `${ntr.filter(u => D(u).escAnd).length} em andamento`);
   const dEst = dacoes.filter(u => D(u).com === 'estoque');
+  if (kf) {
+    // com um filtro de card ativo, cada indicador de valor mostra também o total só das unidades filtradas
+    const ids = new Set(listaT.map(u => String(u.uid)));
+    const sel = listaT.concat(todas.filter(b => rxIsBox(b) && b.vinculada_a && ids.has(String(b.vinculada_a)) && !ids.has(String(b.uid))));
+    const add = (id, txt) => { const el = document.getElementById(id + '-s'); if (el) el.innerHTML += `<div class="rx-selk">▸ na seleção: ${txt}</div>`; };
+    add('rx-u-k-tot', `<b>${listaT.filter(u => !rxIsBox(u)).length}</b> unidade(s)`);
+    add('rx-u-k-vest', `valor atualizado <b>${rxFmt(soma(sel, u => rxConv(rxValorAtual(u), hoje)))}</b> <span style="opacity:.75">(tabela ou lanç. + INCC)</span>`);
+    add('rx-u-k-vinc', `lanç. + INCC <b>${rxFmt(soma(sel, u => rxConv(rxLancInc(u), hoje)))}</b> · tabela <b>${rxFmt(soma(sel, u => rxConv(rxNum(u.valor_tabela), hoje)))}</b>`);
+    add('rx-u-k-vgvl', `lançamento <b>${rxFmt(soma(sel, u => rxConv(rxNum(u.valor_lancamento), lancDe(u))))}</b>`);
+    add('rx-u-k-vgvv', `venda <b>${rxFmt(soma(sel, u => rxConv(rxNum(u.contrato_valor), String(u.contrato_data || '').slice(0, 10) || hoje)))}</b>`);
+    add('rx-u-k-ab', `<b>${rxFmt(soma(sel, u => R(u).ab))}</b>`);
+    add('rx-u-k-venc', `<b>${rxFmt(soma(sel, u => R(u).venc))}</b>`);
+    add('rx-u-k-vmd', `<b>${rxFmt(soma(sel, u => rxConv(rxNum(u.vmd_valor), hoje)))}</b>`);
+  }
   set('rx-u-k-dac', dacoes.length, dacoes.length ? `${dEst.length} em estoque · ${rxFmt(soma(dEst, u => rxNum(u.valor_dacao)))} · custo ${rxFmt(soma(dEst, u => rxNum(u.custo_mensal)))}/mês` : 'nenhum imóvel recebido');
   }
 
