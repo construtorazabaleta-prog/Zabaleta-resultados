@@ -1898,7 +1898,12 @@ td.c{text-align:center}
 <style>
 .vb-grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:12px;margin-bottom:12px}
 #vb-map{height:380px;border-radius:8px;border:1px solid var(--b);background:var(--bg3)}
-html:not(.light) #vb-map .leaflet-tile{filter:invert(1) hue-rotate(180deg) brightness(.85) contrast(.9)}
+html:not(.light) #vb-map .vb-osm .leaflet-tile{filter:invert(1) hue-rotate(180deg) brightness(.85) contrast(.9)}
+.vb-vert{background:#fff;border:2px solid #c9943a;border-radius:50%;width:12px!important;height:12px!important;margin:-6px 0 0 -6px!important;cursor:move}
+.vb-vert.ini{background:#c9943a}
+#vb-draw-bar{display:none;gap:6px;align-items:center;flex-wrap:wrap;margin-top:6px;padding:6px 8px;border:1px solid var(--gold);border-radius:6px;font-size:12px}
+#vb-draw-bar.on{display:flex}
+#vb-map.desenho{cursor:crosshair}
 .vb-lista tr{cursor:pointer}.vb-lista tr.sel td{background:rgba(201,148,58,.12)}
 .vb-st{display:inline-block;font-size:10px;padding:1px 7px;border-radius:10px;border:1px solid currentColor;white-space:nowrap}
 .vb-det-grid{display:grid;grid-template-columns:minmax(0,430px) minmax(0,1fr);gap:12px}
@@ -1939,6 +1944,7 @@ html:not(.light) #vb-map .leaflet-tile{filter:invert(1) hue-rotate(180deg) brigh
 <div class="vb-grid">
   <div class="rx-box" style="padding:10px;margin:0">
     <div id="vb-map"></div>
+    <div id="vb-draw-bar"></div>
     <div class="sub" style="margin:6px 0 0" id="vb-map-sub">Clique num ponto para abrir o estudo.</div>
   </div>
   <div class="rx-box" style="margin:0"><h4>Estudos</h4><div class="sub">Margem = lucro ÷ VGV. Δ = atual contra a base (base corrigida pelo CUB).</div>
@@ -7631,7 +7637,9 @@ function vbCalc(p) {
 function rxIngestViab(e, v) {
   const obj = t => t && t.cols ? t.rows.map(r => Object.fromEntries(t.cols.map((c, i) => [c, r[i] ?? '']))) : [];
   const js = s => { try { return typeof s === 'string' && s ? JSON.parse(s) : (s && typeof s === 'object' ? s : {}); } catch (x) { return {}; } };
-  RX.viab = obj(e).map(x => Object.assign(x, { lat: x.lat === '' ? null : +x.lat, lng: x.lng === '' ? null : +x.lng }));
+  const pol = s => { try { const a = typeof s === 'string' && s ? JSON.parse(s) : s; return Array.isArray(a) && a.length >= 3 ? a : null; } catch (x) { return null; } };
+  RX.viab = obj(e).map(x => Object.assign(x, { lat: x.lat === '' ? null : +x.lat, lng: x.lng === '' ? null : +x.lng, poligono: pol(x.poligono),
+    area_terreno: x.area_terreno === '' || x.area_terreno === undefined ? null : +x.area_terreno }));
   RX.viabV = obj(v).map(x => Object.assign(x, { data: String(x.data || '').replace(/^'/, '').slice(0, 10), cub: rxNum(x.cub), premissas: js(x.premissas) }));
 }
 function vbDemo() {
@@ -7697,27 +7705,111 @@ function vbLeaflet() {
 async function vbRenderMapa() {
   try { await vbLeaflet(); } catch (e) { document.getElementById('vb-map-sub').textContent = 'Não consegui carregar o mapa.'; return; }
   if (!VB.map) {
-    VB.map = L.map('vb-map', { zoomControl: true }).setView([-31.7654, -52.3376], 13);
-    VB.tiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-      { maxZoom: 19, attribution: '&copy; OpenStreetMap' }).addTo(VB.map);
+    VB.map = L.map('vb-map', { zoomControl: true, maxZoom: 20 }).setView([-31.7654, -52.3376], 13);
+    const esri = 'https://server.arcgisonline.com/ArcGIS/rest/services/';
+    VB.bases = {
+      'Mapa': L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 20, maxNativeZoom: 19, className: 'vb-osm', attribution: '&copy; OpenStreetMap' }),
+      'Satélite': L.layerGroup([
+        L.tileLayer(esri + 'World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 19, attribution: 'Imagens &copy; Esri, Maxar, Earthstar Geographics' }),
+        L.tileLayer(esri + 'Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 19, opacity: .8 }),
+        L.tileLayer(esri + 'Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 19 })]),
+    };
+    let baseIni = 'Mapa'; try { baseIni = localStorage.getItem('vb-base') || 'Mapa'; } catch (x) {}
+    (VB.bases[baseIni] || VB.bases['Mapa']).addTo(VB.map);
+    L.control.layers(VB.bases, null, { position: 'topright' }).addTo(VB.map);
+    VB.map.on('baselayerchange', ev => { try { localStorage.setItem('vb-base', ev.name); } catch (x) {} });
     VB.layer = L.layerGroup().addTo(VB.map);
-    VB.map.on('click', ev => { if (!VB.marcar || !VB.campos) return; VB.campos.lat = +ev.latlng.lat.toFixed(6); VB.campos.lng = +ev.latlng.lng.toFixed(6);
-      VB.marcar = false; vbSujo(); vbRenderMapa(); vbRenderDet(); });
+    VB.layerEd = L.layerGroup().addTo(VB.map);
+    VB.map.on('click', ev => {
+      if (!VB.campos) return;
+      const lat = +ev.latlng.lat.toFixed(7), lng = +ev.latlng.lng.toFixed(7);
+      if (VB.desenhar) { VB.campos.poligono = VB.campos.poligono || []; VB.campos.poligono.push([lat, lng]); vbPoligonoMudou(); return; }
+      if (!VB.marcar) return;
+      VB.campos.lat = +lat.toFixed(6); VB.campos.lng = +lng.toFixed(6); VB.marcar = false; vbSujo(); vbRenderMapa(); vbRenderDet(); });
   }
   setTimeout(() => VB.map.invalidateSize(), 50);
   VB.layer.clearLayers(); const pts = [];
   vbFiltrados().forEach(e => {
     const lat = e.id === VB.sel && VB.campos ? VB.campos.lat : e.lat, lng = e.id === VB.sel && VB.campos ? VB.campos.lng : e.lng;
+    const pol = e.id === VB.sel && VB.campos ? VB.campos.poligono : e.poligono;
+    const a = vbAtual(e.id), r = a ? vbCalc(a.premissas) : null;
+    if (pol && pol.length >= 3 && !(e.id === VB.sel && VB.desenhar)) {
+      L.polygon(pol, { color: vbStCor(e.status), weight: e.id === VB.sel ? 3 : 2, fillColor: vbStCor(e.status), fillOpacity: e.id === VB.sel ? .3 : .18 })
+        .bindTooltip(`<b>${rxEsc(e.nome)}</b><br>Terreno ${Math.round(vbAreaPol(pol)).toLocaleString('pt-BR')} m²`).on('click', ev => { L.DomEvent.stop(ev); if (VB.desenhar) { VB.map.fire('click', { latlng: ev.latlng }); return; } vbAbrir(e.id); }).addTo(VB.layer);
+      pol.forEach(p => pts.push(p));
+    }
     if (lat === null || lat === undefined || lat === '' || lng === null || lng === '') return;
-    const a = vbAtual(e.id), r = a ? vbCalc(a.premissas) : null; pts.push([lat, lng]);
+    pts.push([lat, lng]);
     L.circleMarker([lat, lng], { radius: e.id === VB.sel ? 11 : 8, color: vbStCor(e.status), weight: 2, fillColor: vbStCor(e.status), fillOpacity: e.id === VB.sel ? .85 : .5 })
       .bindTooltip(`<b>${rxEsc(e.nome)}</b><br>${vbStNome(e.status)}${r ? '<br>VGV ' + rxFmt(r.vgv) + ' · margem ' + (r.margem * 100).toFixed(1).replace('.', ',') + '%' : ''}`)
-      .on('click', () => vbAbrir(e.id)).addTo(VB.layer);
+      .on('click', ev => { L.DomEvent.stop(ev); if (VB.desenhar) { VB.map.fire('click', { latlng: ev.latlng }); return; } vbAbrir(e.id); }).addTo(VB.layer);
   });
+  vbRenderDesenho();
   const sem = vbFiltrados().filter(e => e.lat === null || e.lat === undefined || e.lat === '').length;
-  document.getElementById('vb-map-sub').textContent = VB.marcar ? '📍 Clique no mapa para marcar o local do estudo.'
+  document.getElementById('vb-map-sub').textContent = VB.desenhar ? '' : VB.marcar ? '📍 Clique no mapa para marcar o local do estudo.'
     : 'Clique num ponto para abrir o estudo.' + (sem ? ` ${sem} estudo(s) ainda sem local: use "Localizar" ou "Marcar no mapa".` : '');
   if (pts.length && !VB.fitFeito) { VB.fitFeito = true; VB.map.fitBounds(pts, { maxZoom: 15, padding: [30, 30] }); }
+}
+/** Área de um polígono [lat,lng] em m² (aproximação esférica, mesma do Leaflet.draw). */
+function vbAreaPol(pol) {
+  if (!pol || pol.length < 3) return 0;
+  const R = 6378137, rad = Math.PI / 180; let a = 0;
+  for (let i = 0; i < pol.length; i++) { const p1 = pol[i], p2 = pol[(i + 1) % pol.length];
+    a += (p2[1] - p1[1]) * rad * (2 + Math.sin(p1[0] * rad) + Math.sin(p2[0] * rad)); }
+  return Math.abs(a * R * R / 2);
+}
+function vbCentro(pol) { const n = pol.length; return [pol.reduce((a, p) => a + p[0], 0) / n, pol.reduce((a, p) => a + p[1], 0) / n]; }
+function vbPoligonoMudou() {
+  const c = VB.campos, pol = c.poligono || [];
+  c.area_terreno = pol.length >= 3 ? Math.round(vbAreaPol(pol) * 100) / 100 : null;
+  if (pol.length >= 3) { const [la, ln] = vbCentro(pol); c.lat = +la.toFixed(6); c.lng = +ln.toFixed(6); }
+  vbSujo(); vbRenderMapa(); vbRenderTerreno();
+}
+/** Desenho do terreno: clique no mapa adiciona ponto; os pontos podem ser arrastados. */
+function vbDesenhar() {
+  if (!VB.map || !VB.campos) return;
+  VB.desenhar = true; VB.marcar = false; VB.polAntes = VB.campos.poligono ? VB.campos.poligono.map(p => [p[0], p[1]]) : null;
+  if (!VB.map.hasLayer(VB.bases['Satélite'])) { VB.map.removeLayer(VB.bases['Mapa']); VB.bases['Satélite'].addTo(VB.map); }
+  const c = VB.campos;
+  if (c.poligono && c.poligono.length >= 3) VB.map.fitBounds(c.poligono, { maxZoom: 19, padding: [40, 40] });
+  else if (c.lat !== null && c.lat !== undefined && c.lat !== '') VB.map.setView([c.lat, c.lng], 18);
+  document.getElementById('vb-map').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  vbRenderMapa();
+}
+function vbDesenhoFim(ok) {
+  if (!ok) { VB.campos.poligono = VB.polAntes; } else if (VB.campos.poligono && VB.campos.poligono.length && VB.campos.poligono.length < 3) { rxToast('O terreno precisa de pelo menos 3 pontos.'); return; }
+  VB.desenhar = false; VB.layerEd && VB.layerEd.clearLayers(); vbPoligonoMudou(); vbRenderDet();
+}
+function vbDesenhoDesfazer() { const p = VB.campos.poligono; if (p && p.length) { p.pop(); vbPoligonoMudou(); } }
+function vbDesenhoLimpar() { VB.campos.poligono = []; vbPoligonoMudou(); }
+function vbApagarPoligono() { if (!confirm('Apagar o polígono do terreno?')) return; VB.campos.poligono = null; VB.campos.area_terreno = null; vbSujo(); vbRenderMapa(); vbRenderDet(); }
+function vbRenderDesenho() {
+  const bar = document.getElementById('vb-draw-bar'); if (!bar || !VB.layerEd) return;
+  VB.layerEd.clearLayers();
+  document.getElementById('vb-map').classList.toggle('desenho', !!VB.desenhar);
+  if (!VB.desenhar) { bar.classList.remove('on'); bar.innerHTML = ''; return; }
+  const pol = VB.campos.poligono || [];
+  if (pol.length >= 2) L.polygon(pol, { color: '#c9943a', weight: 3, fillColor: '#c9943a', fillOpacity: pol.length >= 3 ? .25 : 0, dashArray: '6 4', interactive: false }).addTo(VB.layerEd);
+  pol.forEach((p, i) => {
+    const m = L.marker(p, { draggable: true, icon: L.divIcon({ className: 'vb-vert' + (i === 0 ? ' ini' : ''), iconSize: [12, 12] }) }).addTo(VB.layerEd);
+    m.on('drag', ev => { pol[i] = [+ev.latlng.lat.toFixed(7), +ev.latlng.lng.toFixed(7)]; });
+    m.on('dragend', () => vbPoligonoMudou());
+    m.on('click', ev => { L.DomEvent.stop(ev); if (i === 0 && pol.length >= 3) vbDesenhoFim(true); });
+    m.on('contextmenu', ev => { L.DomEvent.stop(ev); pol.splice(i, 1); vbPoligonoMudou(); });
+  });
+  const area = vbAreaPol(pol);
+  bar.classList.add('on');
+  bar.innerHTML = `<b style="color:var(--gold)">✏ Desenhando o terreno</b><span style="color:var(--t2)">${pol.length} ponto(s)${pol.length >= 3 ? ' · ' + Math.round(area).toLocaleString('pt-BR') + ' m²' : ''}</span>
+    <span style="color:var(--t3);font-size:11px">clique no mapa para adicionar pontos · arraste para ajustar · botão direito num ponto apaga · clique no 1º ponto para fechar</span>
+    <span style="margin-left:auto;display:flex;gap:5px"><button class="mf" onclick="vbDesenhoDesfazer()">Desfazer ponto</button><button class="mf" onclick="vbDesenhoLimpar()">Recomeçar</button>
+    <button class="mf" onclick="vbDesenhoFim(false)">Cancelar</button><button class="mf active" onclick="vbDesenhoFim(true)">Concluir</button></span>`;
+}
+function vbRenderTerreno() {
+  const el = document.getElementById('vb-terreno'); if (!el) return;
+  const c = VB.campos, p = VB.ed || {}, a = rxNum(c.area_terreno);
+  el.innerHTML = a ? `<b>${a.toLocaleString('pt-BR', { maximumFractionDigits: 0 })} m²</b> de terreno pelo polígono
+      ${rxNum(p.terreno) ? ` · R$ ${Math.round(rxNum(p.terreno) / a).toLocaleString('pt-BR')}/m²` : ''}${rxNum(p.area_total) ? ` · área construída ÷ terreno ${(rxNum(p.area_total) / a).toFixed(2).replace('.', ',')}` : ''}`
+    : '<span style="color:var(--t3)">sem polígono do terreno</span>';
 }
 async function vbLocalizar() {
   const c = VB.campos; if (!c) return;
@@ -7739,10 +7831,12 @@ function vbMarcar() { VB.marcar = !VB.marcar; vbRenderMapa(); document.getElemen
 function vbAbrir(id, semRolar) {
   if (VB.dirty && VB.sel !== id && !confirm('Há alterações não salvas neste estudo. Descartar?')) return;
   const e = (RX.viab || []).find(x => x.id === id); if (!e) return;
-  VB.sel = id; VB.dirty = false; VB.marcar = false;
+  VB.sel = id; VB.dirty = false; VB.marcar = false; VB.desenhar = false;
   const a = vbAtual(id);
   VB.ed = JSON.parse(JSON.stringify(a ? a.premissas : VB_PADRAO()));
-  VB.campos = { nome: e.nome, empreendimento: e.empreendimento, endereco: e.endereco, cidade: e.cidade, lat: e.lat, lng: e.lng, status: e.status || 'estudo', obs: e.obs };
+  VB.campos = { nome: e.nome, empreendimento: e.empreendimento, endereco: e.endereco, cidade: e.cidade, lat: e.lat, lng: e.lng, status: e.status || 'estudo', obs: e.obs,
+    poligono: e.poligono ? e.poligono.map(p => [p[0], p[1]]) : null, area_terreno: e.area_terreno };
+  VB.desenhar = false;
   const b = vbBase(id), revs = vbVersoes(id).filter(v => v.tipo !== 'atual');
   VB.cmp = b ? b.id : revs.length ? revs[revs.length - 1].id : '';
   vbRenderLista(); vbRenderMapa(); vbRenderDet();
@@ -7756,7 +7850,7 @@ function vbNovo() {
   VB.dirty = false; vbAbrir(id); VB.dirty = true; vbRenderDet();
 }
 function vbSujo() { VB.dirty = true; const el = document.getElementById('vb-dirty'); if (el) el.textContent = '● alterações não salvas'; }
-function vbSet(k, v, num) { VB.ed[k] = num ? (v === '' ? 0 : +v) : v; vbSujo(); vbRenderRes(); }
+function vbSet(k, v, num) { VB.ed[k] = num ? (v === '' ? 0 : +v) : v; vbSujo(); vbRenderRes(); vbRenderTerreno(); }
 function vbSetCampo(k, v) { VB.campos[k] = v; vbSujo(); if (k === 'status') vbRenderMapa(); }
 function vbLista(tipo, i, k, v, num) { VB.ed[tipo][i][k] = num ? (v === '' ? 0 : +v) : v; vbSujo(); vbRenderRes(); if (num) vbRenderListaTot(tipo); }
 function vbListaAdd(tipo) { VB.ed[tipo] = VB.ed[tipo] || []; VB.ed[tipo].push(tipo === 'extras' ? { desc: '', qtd: 1, valor: 0 } : { desc: '', valor: 0 }); vbSujo(); vbRenderDet(); }
@@ -7790,6 +7884,10 @@ function vbRenderDet() {
       <div><label>Cidade</label><input class="rx-in" value="${rxEsc(c.cidade)}" oninput="vbSetCampo('cidade', this.value)"></div>
       <div><label>Local no mapa</label><div style="display:flex;gap:5px"><button class="mf" onclick="vbLocalizar()">Localizar</button><button class="mf ${VB.marcar ? 'active' : ''}" onclick="vbMarcar()">Marcar no mapa</button></div>
         <span style="font-size:10px;color:var(--t3)">${c.lat !== null && c.lat !== undefined && c.lat !== '' ? `${(+c.lat).toFixed(5)}, ${(+c.lng).toFixed(5)}` : 'sem local'}</span></div>
+      <div style="grid-column:span 2"><label>Terreno no mapa</label><div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center">
+        <button class="mf ${VB.desenhar ? 'active' : ''}" onclick="vbDesenhar()">${c.poligono && c.poligono.length >= 3 ? 'Editar polígono' : 'Desenhar polígono'}</button>
+        ${c.poligono && c.poligono.length >= 3 ? '<button class="mf" onclick="vbApagarPoligono()">Apagar</button>' : ''}
+        <span id="vb-terreno" style="font-size:11px;color:var(--t2)"></span></div></div>
       <div style="grid-column:1/-1"><label>Observações</label><input class="rx-in" value="${rxEsc(c.obs)}" oninput="vbSetCampo('obs', this.value)"></div>
     </div>
     <div class="vb-det-grid">
@@ -7833,7 +7931,7 @@ function vbRenderDet() {
     <div style="height:220px;margin-bottom:10px"><canvas id="vb-c-hist"></canvas></div>
     <div class="tw"><table class="vb-res"><thead><tr><th>Versão</th><th>Tipo</th><th>Data</th><th class="r">CUB</th><th class="r">VGV</th><th class="r">Custo</th><th class="r">Lucro</th><th class="r">Margem</th><th></th></tr></thead><tbody id="vb-vers"></tbody></table></div>
   </div>`;
-  vbRenderRes(); vbRenderVersoes();
+  vbRenderRes(); vbRenderVersoes(); vbRenderTerreno();
 }
 function vbRenderRes() {
   const p = VB.ed; if (!p || !document.getElementById('vb-res')) return;
@@ -7946,7 +8044,7 @@ function vbOpsSalvar() {
   const c = VB.campos, r = vbCalc(VB.ed);
   if (!String(c.nome || '').trim()) { rxToast('Dê um nome ao estudo.'); return null; }
   return [{ op: 'estudo', id: VB.sel, campos: { nome: c.nome.trim(), empreendimento: c.empreendimento || '', endereco: c.endereco || '', cidade: c.cidade || '',
-    lat: c.lat ?? '', lng: c.lng ?? '', status: c.status || 'estudo', obs: c.obs || '' } },
+    lat: c.lat ?? '', lng: c.lng ?? '', status: c.status || 'estudo', obs: c.obs || '', poligono: c.poligono || '', area_terreno: c.area_terreno ?? '' } },
     { op: 'atual', estudo_id: VB.sel, cub: rxNum(VB.ed.cub), premissas: VB.ed, resultado: { vgv: r.vgv, custo: r.custo, lucro: r.lucro, margem: r.margem } }];
 }
 async function vbSalvar() {

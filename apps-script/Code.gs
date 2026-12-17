@@ -57,7 +57,7 @@ const ABA = {
 // Viabilidades: um estudo (terreno/empreendimento) por linha em 'viabilidades'; as versões ficam em 'viab_versoes'.
 // tipo da versão: 'atual' (a que se edita, uma por estudo), 'base' (congelada, a referência de acompanhamento),
 // 'base_antiga' (base substituída) e 'revisao' (foto tirada para acompanhar). premissas/resultado em JSON.
-const VIAB_COLS = ['id', 'nome', 'empreendimento', 'endereco', 'cidade', 'lat', 'lng', 'status', 'obs', 'criado_em', 'quem', 'atualizado_em'];
+const VIAB_COLS = ['id', 'nome', 'empreendimento', 'endereco', 'cidade', 'lat', 'lng', 'status', 'obs', 'criado_em', 'quem', 'atualizado_em', 'poligono', 'area_terreno'];
 const VIABV_COLS = ['id', 'estudo_id', 'nome', 'tipo', 'data', 'cub', 'premissas', 'resultado', 'quem', 'criado_em', 'atualizado_em'];
 // Fluxo de caixa planejado: saídas previstas lançadas mês a mês e empréstimos (separados das receitas).
 // tipo: 'saida' | 'emprestimo_entrada' (dinheiro do banco que entra) | 'emprestimo_pagamento' (parcela que sai: amortização + juros)
@@ -889,12 +889,17 @@ function editarViab_(ops, quem) {
   const novoId = p => p + Date.now().toString(36) + (k++).toString(36);
   const resolve = id => mapa[id] || id;
   const json = v => { const s = JSON.stringify(v || {}); if (s.length > 45000) throw new Error('Viabilidade grande demais para gravar.'); return s; };
-  const CAMPOS = ['nome', 'empreendimento', 'endereco', 'cidade', 'lat', 'lng', 'status', 'obs'];
+  const CAMPOS = ['nome', 'empreendimento', 'endereco', 'cidade', 'lat', 'lng', 'status', 'obs', 'poligono', 'area_terreno'];
+  const NUM = ['lat', 'lng', 'area_terreno'];
   ops.forEach(o => {
     if (o.op === 'estudo') {
       let r = te.dados.find(x => String(x[te.ix.id]) === String(o.id));
       if (!r) { r = te.cab.map(() => ''); const id = novoId('V'); r[te.ix.id] = id; r[te.ix.criado_em] = agora; te.dados.push(r); if (o.id) mapa[o.id] = id; }
-      CAMPOS.forEach(c => { if (o.campos && c in o.campos) r[te.ix[c]] = ['lat', 'lng'].includes(c) ? (o.campos[c] === '' || o.campos[c] === null ? '' : Number(o.campos[c])) : String(o.campos[c] ?? '').slice(0, 500); });
+      CAMPOS.forEach(c => { if (!o.campos || !(c in o.campos)) return; const v = o.campos[c];
+        if (NUM.includes(c)) r[te.ix[c]] = v === '' || v === null || v === undefined ? '' : Number(v);
+        else if (c === 'poligono') { const s = Array.isArray(v) && v.length >= 3 ? JSON.stringify(v.map(p => [+(+p[0]).toFixed(7), +(+p[1]).toFixed(7)])) : '';
+          if (s.length > 40000) throw new Error('Polígono com pontos demais.'); r[te.ix[c]] = s; }
+        else r[te.ix[c]] = String(v ?? '').slice(0, 500); });
       r[te.ix.quem] = quem; r[te.ix.atualizado_em] = agora; n++;
     } else if (o.op === 'delEstudo') {
       te.dados = te.dados.filter(x => String(x[te.ix.id]) !== String(o.id));
