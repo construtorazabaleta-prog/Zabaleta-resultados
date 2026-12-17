@@ -820,6 +820,60 @@ function diagnosticoParcelas() {
   Logger.log('ids repetidos: ' + (Object.keys(cont).filter(k => cont[k] > 1).join(', ') || 'nenhum'));
 }
 
+/** Zabaleta Milano: vendas do lançamento (planilha "Milano com resumo mensal", dez/2026).
+ *  Os dados (IMPORT_VENDAS_ZM: [{u, cli, imob, box:[uids], data, total, dac:[[data, valor]], parc:[[venc|'', valor, modalidade, pago]]}])
+ *  ficam só no editor do Apps Script, fora do GitHub (têm nomes de clientes).
+ *  Por apto: vendida, cliente, imobiliária, data (1º pagamento), valor da venda (total, com dação e chaves), valor_dacao;
+ *  boxes: vendidos e vinculados ao apto; parcelas em dinheiro: padrão (INCC até a entrega, IGP-M + 1% depois), base dez/2026;
+ *  "PAGO" vira parcela recebida (pagamento parcial: separa a parte paga da parte em aberto); chaves sem data usam a data de entrega
+ *  do Milano (sem data de entrega, ficam para depois). Pode rodar de novo: não duplica (marca [venda ZM apto #n] na obs.). */
+function importarVendasMilano() {
+  if (typeof IMPORT_VENDAS_ZM === 'undefined') throw new Error('Faltam os dados IMPORT_VENDAS_ZM no editor.');
+  const emp = 'Zabaleta Milano', quem = 'planilha de vendas Milano (dez/2026)';
+  const te = tabela_(ABA.emps, EMP_COLS); const re_ = te.dados.find(r => String(r[te.ix.empreendimento]) === emp);
+  const entrega = re_ && re_[te.ix.data_entrega] ? iso_(re_[te.ix.data_entrega]) : '';
+  const u = tabela_(ABA.unidades, UNID_COLS.concat(UNID_MANUAIS)); const unid = {}; u.dados.forEach(r => { unid[String(r[u.ix.uid])] = r; });
+  const itens = [], faltam = [];
+  IMPORT_VENDAS_ZM.forEach(v => {
+    const uid = 'M-ZM-' + v.u; if (!unid[uid]) { faltam.push(v.u); return; }
+    const dac = v.dac.reduce((a, d) => a + Number(d[1]), 0);
+    const obs = [`Venda (planilha Milano dez/2026): R$ ${Number(v.total).toFixed(2)}`];
+    if (dac) obs.push('Dação: ' + v.dac.map(d => `R$ ${Number(d[1]).toFixed(2)}${d[0] ? ' em ' + d[0] : ''}`).join(' + '));
+    const c = { situacao: 'vendida', cliente: v.cli, contrato_data: v.data, contrato_valor: v.total, imobiliaria: v.imob };
+    if (dac) c.valor_dacao = dac;
+    const atualObs = String(unid[uid][u.ix.observacoes] || '');
+    if (atualObs.indexOf('planilha Milano dez/2026') < 0) c.observacoes = [atualObs, obs.join(' · ')].filter(Boolean).join(' · ');
+    itens.push({ uid, campos: c });
+    v.box.forEach(b => { if (unid[b]) itens.push({ uid: b, campos: { situacao: 'vendida', cliente: v.cli, contrato_data: v.data, vinculada_a: uid, valor_vinculo: 0 } }); else faltam.push(b); });
+  });
+  if (itens.length) editarUnidades_(itens, quem);
+  // parcelas
+  const t = tabela_(ABA.parcM, PARC_COLS);
+  const ja = new Set(t.dados.map(r => (String(r[t.ix.obs]).match(/\[venda ZM [^\]]+\]/) || [''])[0]).filter(Boolean));
+  const agora = new Date().toISOString(); let novas = 0, receb = 0, semData = 0, k = 0;
+  const add = (uid, venc, valor, mod, tag, pago) => {
+    const r = t.cab.map(() => ''); r[t.ix.id] = 'V' + Date.now().toString(36) + (k++).toString(36);
+    r[t.ix.uid] = uid; r[t.ix.vencimento] = venc; r[t.ix.valor] = Math.round(valor * 100) / 100; r[t.ix.obs] = `${mod} ${tag}`;
+    r[t.ix.criado_em] = agora; r[t.ix.indice] = 'padrao'; r[t.ix.base_mes] = "'2026-12";
+    if (pago) { r[t.ix.recebido_em] = venc; r[t.ix.valor_recebido] = r[t.ix.valor]; receb++; }
+    t.dados.push(r); novas++;
+  };
+  IMPORT_VENDAS_ZM.forEach(v => {
+    const uid = 'M-ZM-' + v.u; if (!unid[uid]) return;
+    v.parc.forEach(([venc, valor, mod, pago], i) => {
+      const tag = `[venda ZM ${v.u} #${i + 1}]`; if (ja.has(tag)) return;
+      let d = venc; if (!d) { if (!entrega) { semData++; return; } d = entrega; }
+      if (pago && pago < valor - 0.005) { add(uid, d, pago, mod + ' (parte paga)', tag, true); add(uid, d, valor - pago, mod + ' (saldo)', tag.replace(']', 'b]'), false); }
+      else add(uid, d, valor, mod, tag, !!pago);
+    });
+  });
+  gravar_(t);
+  const msg = `Milano: ${IMPORT_VENDAS_ZM.length - faltam.length} venda(s) gravada(s), ${novas} parcela(s) criada(s) (${receb} já recebidas)` +
+    (semData ? `; ${semData} parcela(s) de chaves sem data ficaram de fora (cadastre a data de entrega do Milano e rode de novo)` : '') +
+    (faltam.length ? `; não encontradas: ${faltam.join(', ')}` : '') + '.';
+  Logger.log(msg); log_(msg); return msg;
+}
+
 /** Cria as parcelas em aberto (a vencer e vencidas) dos relatórios "Contas a Receber por Cliente" do Sienge (16/12/2026):
  *  Tower (centro de custo 8, SPE) e Zabaleta Office (centro de custo 1).
  *  Os dados (IMPORT_PARC_SIENGE) ficam só no editor do Apps Script, fora do GitHub. Unidade: uid completo ("M-..."),
