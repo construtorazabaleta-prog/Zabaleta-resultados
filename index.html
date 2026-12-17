@@ -1898,6 +1898,7 @@ td.c{text-align:center}
 <style>
 .vb-grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:12px;margin-bottom:12px}
 #vb-map{height:380px;border-radius:8px;border:1px solid var(--b);background:var(--bg3)}
+html:not(.light) #vb-map .leaflet-tile{filter:invert(1) hue-rotate(180deg) brightness(.85) contrast(.9)}
 .vb-lista tr{cursor:pointer}.vb-lista tr.sel td{background:rgba(201,148,58,.12)}
 .vb-st{display:inline-block;font-size:10px;padding:1px 7px;border-radius:10px;border:1px solid currentColor;white-space:nowrap}
 .vb-det-grid{display:grid;grid-template-columns:minmax(0,430px) minmax(0,1fr);gap:12px}
@@ -7697,8 +7698,8 @@ async function vbRenderMapa() {
   try { await vbLeaflet(); } catch (e) { document.getElementById('vb-map-sub').textContent = 'Não consegui carregar o mapa.'; return; }
   if (!VB.map) {
     VB.map = L.map('vb-map', { zoomControl: true }).setView([-31.7654, -52.3376], 13);
-    VB.tiles = L.tileLayer('https://{s}.basemaps.cartocdn.com/' + (zbClaro() ? 'light_all' : 'dark_all') + '/{z}/{x}/{y}{r}.png',
-      { maxZoom: 19, attribution: '&copy; OpenStreetMap &copy; CARTO' }).addTo(VB.map);
+    VB.tiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+      { maxZoom: 19, attribution: '&copy; OpenStreetMap' }).addTo(VB.map);
     VB.layer = L.layerGroup().addTo(VB.map);
     VB.map.on('click', ev => { if (!VB.marcar || !VB.campos) return; VB.campos.lat = +ev.latlng.lat.toFixed(6); VB.campos.lng = +ev.latlng.lng.toFixed(6);
       VB.marcar = false; vbSujo(); vbRenderMapa(); vbRenderDet(); });
