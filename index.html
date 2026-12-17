@@ -1648,7 +1648,7 @@ td.c{text-align:center}
   <button data-rxsec="unid" onclick="rxSec('unid')">Unidades</button>
   <button data-rxsec="usr" id="rx-nav-usr" onclick="rxSec('usr')" style="display:none">Usuários</button>
   <button data-rxsec="obra" onclick="rxSec('obra')">Planejamento da obra<span class="fase">fase 2</span></button>
-  <button data-rxsec="receb" onclick="rxSec('receb')">Recebíveis e inadimplência<span class="fase">fase 3</span></button>
+  <button data-rxsec="receb" onclick="rxSec('receb')">Recebíveis e inadimplência</button>
   <button data-rxsec="estoque" onclick="rxSec('estoque')">Estoque</button>
   <button data-rxsec="dem" onclick="rxSec('dem')">Demandas de clientes <span class="rx-nbadge" id="rx-dem-badge" style="display:none"></span></button>
   <button data-rxsec="dre" onclick="rxSec('dre')">DRE, BP e viabilidade<span class="fase">fase 5</span></button>
@@ -1837,8 +1837,23 @@ td.c{text-align:center}
 <!-- PRÓXIMAS FASES -->
 <div id="rx-sec-obra" style="display:none" class="rx-futuro"><div class="empty"><span class="empty-icon">🏗</span><b>Planejamento da obra</b> · fase 2
   <ul style="text-align:left;display:inline-block"><li>Por etapa: orçado no Sienge → comprometido (pedidos e contratos) → realizado → saldo disponível</li><li>Quanto cada etapa pode gastar no mês</li><li>Calculadora: à vista x parcelado x antecipado contra o custo do dinheiro</li></ul></div></div>
-<div id="rx-sec-receb" style="display:none" class="rx-futuro"><div class="empty"><span class="empty-icon">📈</span><b>Recebíveis e inadimplência</b> · fase 3
-  <ul style="text-align:left;display:inline-block"><li>Carteira a receber por empreendimento</li><li>Inadimplência +30, +60 e +90 dias, com a lista de clientes</li><li>Evolução do plano empresário</li></ul></div></div>
+<div id="rx-sec-receb" style="display:none">
+  <div class="rx-emps" id="rx-r-emps"></div>
+  <div class="krow" style="grid-template-columns:repeat(auto-fit,minmax(165px,1fr))">
+    <div class="card green no-click"><div class="klbl">Carteira a receber</div><div class="kval" id="rx-r-k-cart">—</div><div class="ksub" id="rx-r-k-cart-s"></div></div>
+    <div class="card no-click"><div class="klbl">Próximos 30 dias</div><div class="kval" id="rx-r-k-30">—</div><div class="ksub" id="rx-r-k-30-s"></div></div>
+    <div class="card red no-click"><div class="klbl">Vencido (inadimplência)</div><div class="kval dn" id="rx-r-k-venc">—</div><div class="ksub" id="rx-r-k-venc-s" style="line-height:1.55"></div></div>
+    <div class="card no-click"><div class="klbl">% de inadimplência</div><div class="kval" id="rx-r-k-pct">—</div><div class="ksub" id="rx-r-k-pct-s"></div></div>
+    <div class="card no-click"><div class="klbl">Recebido no mês</div><div class="kval up" id="rx-r-k-mes">—</div><div class="ksub" id="rx-r-k-mes-s"></div></div>
+  </div>
+  <div class="rx-box"><h4>Resumo por empreendimento</h4><div class="sub">Valores corrigidos até hoje · vencido = parcelas em aberto com vencimento passado (sem multa e juros de atraso)</div>
+    <div class="tw"><table><thead><tr><th>Empreendimento</th><th style="text-align:right">A vencer</th><th style="text-align:right">Vencido</th><th style="text-align:right">até 30d</th><th style="text-align:right">31–60d</th><th style="text-align:right">61–90d</th><th style="text-align:right">+90d</th><th style="text-align:right">% inad.</th><th style="text-align:right">Clientes em atraso</th><th style="text-align:right">Recebido 12m</th></tr></thead><tbody id="rx-r-t-emp"></tbody></table></div></div>
+  <div class="rx-box"><h4>Carteira a receber por ano</h4><div class="sub">Parcelas em aberto a vencer, por ano de vencimento</div>
+    <div style="position:relative;height:240px"><canvas id="rx-c-receb"></canvas></div></div>
+  <div class="rx-box"><h4>Régua de cobrança</h4><div class="sub" id="rx-r-regua-sub">Cada cliente em atraso fica na etapa correspondente aos dias de atraso da parcela mais antiga. Registrar o contato marca a etapa como feita (fica nos atendimentos da unidade).</div>
+    <div id="rx-r-regua" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"></div>
+    <div class="tw" style="max-height:560px;overflow:auto"><table><thead><tr><th>Etapa</th><th>Empreend.</th><th>Unidade</th><th>Cliente</th><th style="text-align:right">Dias</th><th style="text-align:right">Parcelas</th><th style="text-align:right">Vencido</th><th>Último contato</th><th></th></tr></thead><tbody id="rx-r-t-inad"></tbody></table></div></div>
+</div>
 <div id="rx-sec-estoque" style="display:none">
   <div class="krow" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr))">
     <div class="card no-click"><div class="klbl">Unidades em estoque</div><div class="kval" id="rx-e-k-n">—</div><div class="ksub" id="rx-e-k-n-s"></div></div>
@@ -5411,6 +5426,7 @@ function rxRender() {
   if (RX.sec === 'unid') rxRenderUnid();
   if (RX.sec === 'usr') rxRenderUsr();
   if (RX.sec === 'estoque') rxRenderEstoque();
+  if (RX.sec === 'receb') rxRenderReceb();
   if (RX.sec === 'dem') rxRenderDem();
   rxDemBadge();
 }
@@ -5706,6 +5722,116 @@ function rxRenderFluxo() {
   rxFluxoEmprestimos();
 }
 
+
+// ── RECEBÍVEIS E INADIMPLÊNCIA + RÉGUA DE COBRANÇA ──
+// Etapas da régua (dias de atraso da parcela mais antiga em aberto). "cor" segue o peso da etapa.
+const RX_REGUA = [
+  { d: 1,  nome: 'D+1 · lembrete amigável', canal: 'WhatsApp', cor: '#3b7fe0', msg: 'Olá, {nome}! Tudo bem? Passando para lembrar que a parcela do apto/sala {unidade} ({emp}), vencida em {venc}, ainda consta em aberto. Se já pagou, pode desconsiderar. Qualquer dúvida estamos à disposição. Zabaleta.' },
+  { d: 7,  nome: 'D+7 · 2º aviso', canal: 'WhatsApp + e-mail', cor: '#C9943A', msg: 'Olá, {nome}. Identificamos {n} parcela(s) em aberto da unidade {unidade} ({emp}), somando {valor}. Podemos te ajudar com o boleto atualizado ou combinar a melhor data?' },
+  { d: 15, nome: 'D+15 · ligação', canal: 'Telefone', cor: '#e08a3b', msg: 'Ligar para {nome}: {n} parcela(s) em aberto ({valor}) da unidade {unidade}. Entender o motivo e combinar data de pagamento.' },
+  { d: 30, nome: 'D+30 · notificação formal', canal: 'E-mail / carta', cor: '#d9534f', msg: 'Notificação: constam {n} parcela(s) vencida(s) da unidade {unidade} ({emp}), no total de {valor}, com multa de 2% e juros de 1% a.m. Pedimos a regularização em até 10 dias.' },
+  { d: 60, nome: 'D+60 · negativação / acordo', canal: 'Financeiro', cor: '#a83232', msg: 'Avaliar negativação (SPC/Serasa) ou proposta de acordo para {nome}, unidade {unidade}: {valor} em atraso.' },
+  { d: 90, nome: 'D+90 · jurídico', canal: 'Jurídico', cor: '#6b1f1f', msg: 'Encaminhar ao jurídico: {nome}, unidade {unidade} ({emp}), {n} parcela(s) e {valor} em atraso. Avaliar distrato/execução conforme contrato.' },
+];
+function rxReguaEtapa(dias) { let e = -1; RX_REGUA.forEach((r, i) => { if (dias >= r.d) e = i; }); return e; }
+function rxRecebObra(o) { RX.recebObra = o || ''; rxRenderReceb(); }
+function rxRecebEtapaFiltro(i) { RX.recebEtapa = RX.recebEtapa === i ? null : i; rxRenderReceb(); }
+/** Carteira por devedor: agrupa as parcelas de clientes (Sienge e manuais) por unidade (ou cliente, quando não há unidade). */
+function rxRecebCarteira() {
+  const hoje = rxIso(new Date()), h = new Date(hoje + 'T12:00:00');
+  const rows = rxFiltradas().filter(r => r.t === 'R' && (!RX.recebObra || r.obra === RX.recebObra));
+  const dev = new Map();
+  rows.forEach(r => {
+    if (r.s === 'B') return;
+    const u = rxUnidDaLinha(r), k = u ? 'U:' + u.uid : 'C:' + (r.obra || '') + '|' + (r.cp || '');
+    if (!dev.has(k)) dev.set(k, { u, obra: (u && u.empreendimento) || r.obra || '—', cli: (u && u.cliente) || r.cp || '—', ab: 0, venc: 0, n: 0, mais: null, ps: [] });
+    const d = dev.get(k), v = rxConv(r.vc ?? r.v, hoje);
+    d.ab += v; d.ps.push(r);
+    if (r.d < hoje) { d.venc += v; d.n++; if (!d.mais || r.d < d.mais) d.mais = r.d; }
+  });
+  dev.forEach(d => { d.dias = d.mais ? Math.round((h - new Date(d.mais.slice(0, 10) + 'T12:00:00')) / 864e5) : 0; d.etapa = d.venc ? rxReguaEtapa(d.dias) : -1; });
+  return { rows, dev: [...dev.values()], hoje };
+}
+function rxReguaMsg(i, d) {
+  const e = RX_REGUA[i]; if (!e) return '';
+  return e.msg.replace('{nome}', (d.u && d.u.rel_nome) || String(d.cli).split(' ')[0]).replace('{unidade}', d.u ? d.u.unidade : '—').replace('{emp}', rxEmpCurto(d.obra))
+    .replace('{venc}', d.mais ? rxDiaLbl(d.mais.slice(0, 10)) + '/' + d.mais.slice(2, 4) : '—').replace('{n}', d.n).replace('{valor}', rxFmtFull(d.venc));
+}
+/** Último registro de régua/cobrança da unidade. */
+function rxReguaUltimo(d) {
+  if (!d.u) return null;
+  return (RX.atend || []).filter(a => String(a.uid) === String(d.u.uid) && /\[régua|cobran/i.test(a.resumo || '')).sort((a, b) => (b.data + b.criado_em).localeCompare(a.data + a.criado_em))[0] || null;
+}
+function rxReguaRegistrar(uid, i) {
+  const d = (RX.recebDev || []).find(x => x.u && String(x.u.uid) === String(uid)); if (!d) return;
+  const e = RX_REGUA[i]; const txt = prompt(`Registrar contato — ${e.nome}\n${d.u.unidade} · ${d.cli}\n\nO que foi feito / combinado?`, `${e.canal}: `);
+  if (txt === null) return;
+  rxSalvarAtend([{ op: 'add', uid, canal: e.canal, resumo: `[régua ${e.nome.split(' · ')[0]}] ${txt}`.slice(0, 500), tipo: 'registro' }], 'Contato registrado');
+}
+function rxReguaCopiar(uid, i) {
+  const d = (RX.recebDev || []).find(x => x.u && String(x.u.uid) === String(uid)); if (!d) return;
+  const t = rxReguaMsg(i, d); (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => rxToast('Mensagem copiada'), () => prompt('Copie a mensagem:', t));
+}
+function rxRenderReceb() {
+  const obras = [...new Set(rxFiltradas().filter(r => r.t === 'R').map(r => r.obra).filter(o => o && o !== '—'))];
+  const ordem = rxEmpsOrdenados().map(e => e.empreendimento);
+  obras.sort((a, b) => ((ordem.indexOf(a) + 1) || 99) - ((ordem.indexOf(b) + 1) || 99) || a.localeCompare(b));
+  if (RX.recebObra && !obras.includes(RX.recebObra)) RX.recebObra = '';
+  document.getElementById('rx-r-emps').innerHTML = [''].concat(obras).map(o =>
+    `<button class="mf${(RX.recebObra || '') === o ? ' active' : ''}" onclick="rxRecebObra('${rxEsc(o).replace(/'/g, "\\'")}')">${o ? rxEsc(rxEmpCurto(o)) : 'Todos'}</button>`).join('');
+  const { rows, dev, hoje } = rxRecebCarteira(); RX.recebDev = dev;
+  const em30 = rxAddDias(hoje, 30), mesHoje = hoje.slice(0, 7), ini12 = rxAddMes(mesHoje, -11) + '-01';
+  const soma = (a, f) => a.reduce((s, x) => s + f(x), 0);
+  const aberto = rows.filter(r => r.s !== 'B'), aVencer = aberto.filter(r => r.d >= hoje);
+  const cart = soma(aVencer, r => rxConv(r.vc ?? r.v, hoje)), venc = soma(dev, d => d.venc);
+  const p30 = aVencer.filter(r => r.d <= em30);
+  const set = (id, v, sub) => { document.getElementById(id).textContent = v; if (sub !== undefined) document.getElementById(id + '-s').innerHTML = sub; };
+  set('rx-r-k-cart', rxFmt(cart), `${aVencer.length} parcela(s) a vencer`);
+  set('rx-r-k-30', rxFmt(soma(p30, r => rxConv(r.vc ?? r.v, hoje))), `${p30.length} parcela(s) até ${rxDiaLbl(em30)}/${em30.slice(2, 4)}`);
+  const ag = { a30: 0, a60: 0, a90: 0, a90p: 0 };
+  dev.forEach(d => d.ps.forEach(r => { if (!(r.d < hoje)) return; const dias = Math.round((new Date(hoje + 'T12:00:00') - new Date(r.d.slice(0, 10) + 'T12:00:00')) / 864e5), v = rxConv(r.vc ?? r.v, hoje);
+    if (dias <= 30) ag.a30 += v; else if (dias <= 60) ag.a60 += v; else if (dias <= 90) ag.a90 += v; else ag.a90p += v; }));
+  const inad = dev.filter(d => d.venc > 0);
+  set('rx-r-k-venc', rxFmt(venc), `até 30d ${rxFmt(ag.a30)} · 31–60d ${rxFmt(ag.a60)}<br>61–90d ${rxFmt(ag.a90)} · +90d <b>${rxFmt(ag.a90p)}</b>`);
+  set('rx-r-k-pct', ((cart + venc) ? (venc / (cart + venc) * 100) : 0).toFixed(1).replace('.', ',') + '%', `${inad.length} cliente(s)/unidade(s) em atraso`);
+  const recMes = rows.filter(r => r.s === 'B' && r.d.slice(0, 7) === mesHoje && r.d <= hoje);
+  set('rx-r-k-mes', rxFmt(soma(recMes, r => rxConv(r.v, r.d))), `${recMes.length} parcela(s) em ${rxMesLbl(mesHoje)}`);
+  // por empreendimento
+  const porObra = new Map();
+  const ob = o => { if (!porObra.has(o)) porObra.set(o, { av: 0, venc: 0, a30: 0, a60: 0, a90: 0, a90p: 0, cli: 0, rec12: 0 }); return porObra.get(o); };
+  aVencer.forEach(r => { ob(r.obra || '—').av += rxConv(r.vc ?? r.v, hoje); });
+  dev.forEach(d => { if (!d.venc) return; const o = ob(d.obra); o.venc += d.venc; o.cli++;
+    d.ps.forEach(r => { if (!(r.d < hoje)) return; const dias = Math.round((new Date(hoje + 'T12:00:00') - new Date(r.d.slice(0, 10) + 'T12:00:00')) / 864e5), v = rxConv(r.vc ?? r.v, hoje);
+      if (dias <= 30) o.a30 += v; else if (dias <= 60) o.a60 += v; else if (dias <= 90) o.a90 += v; else o.a90p += v; }); });
+  rows.filter(r => r.s === 'B' && r.d >= ini12 && r.d <= hoje).forEach(r => { ob(r.obra || '—').rec12 += rxConv(r.v, r.d); });
+  const linhasO = [...porObra].sort((a, b) => ((ordem.indexOf(a[0]) + 1) || 99) - ((ordem.indexOf(b[0]) + 1) || 99));
+  const fc = v => v ? rxFmtFull(v) : '<span style="color:var(--t3)">—</span>';
+  document.getElementById('rx-r-t-emp').innerHTML = linhasO.map(([o, x]) => { const pc = (x.av + x.venc) ? x.venc / (x.av + x.venc) * 100 : 0;
+    return `<tr style="cursor:pointer" onclick="rxRecebObra('${rxEsc(o).replace(/'/g, "\\'")}')"><td><b style="color:var(--t)">${rxEsc(rxEmpCurto(o))}</b></td><td class="r">${fc(x.av)}</td><td class="r dn">${fc(x.venc)}</td><td class="r">${fc(x.a30)}</td><td class="r">${fc(x.a60)}</td><td class="r">${fc(x.a90)}</td><td class="r">${fc(x.a90p)}</td>`
+      + `<td class="r ${pc > 5 ? 'dn' : ''}">${pc.toFixed(1).replace('.', ',')}%</td><td class="r">${x.cli || '—'}</td><td class="r up">${fc(x.rec12)}</td></tr>`; }).join('')
+    + (linhasO.length > 1 ? (() => { const t = k => soma(linhasO, ([, x]) => x[k]); const pc = (t('av') + t('venc')) ? t('venc') / (t('av') + t('venc')) * 100 : 0;
+      return `<tr style="font-weight:600;border-top:2px solid var(--b2)"><td>Total</td><td class="r">${fc(t('av'))}</td><td class="r dn">${fc(t('venc'))}</td><td class="r">${fc(t('a30'))}</td><td class="r">${fc(t('a60'))}</td><td class="r">${fc(t('a90'))}</td><td class="r">${fc(t('a90p'))}</td><td class="r">${pc.toFixed(1).replace('.', ',')}%</td><td class="r">${t('cli')}</td><td class="r up">${fc(t('rec12'))}</td></tr>`; })() : '')
+    || '<tr><td colspan="10" style="color:var(--t3)">Sem parcelas de clientes.</td></tr>';
+  // carteira por ano
+  const anos = {}; aVencer.forEach(r => { const a = r.d.slice(0, 4); anos[a] = (anos[a] || 0) + rxConv(r.vc ?? r.v, hoje); });
+  const la = Object.keys(anos).sort();
+  rxChart('rx-c-receb', { type: 'bar', data: { labels: la, datasets: [{ label: 'A receber', data: la.map(a => anos[a]), backgroundColor: '#4a8c4a', borderRadius: 3 }] }, options: rxChartOpts() });
+  // régua
+  const cont = RX_REGUA.map((_, i) => inad.filter(d => d.etapa === i));
+  document.getElementById('rx-r-regua').innerHTML = RX_REGUA.map((e, i) => `<div onclick="rxRecebEtapaFiltro(${i})" style="cursor:pointer;flex:1;min-width:130px;padding:8px 10px;border-radius:8px;border:1px solid ${RX.recebEtapa === i ? e.cor : 'var(--b2)'};border-left:4px solid ${e.cor};background:${RX.recebEtapa === i ? 'var(--bg3)' : 'transparent'}">
+      <div style="font-size:11px;color:var(--t2)">${e.nome}</div><div style="font-size:18px;font-weight:600;color:var(--t)">${cont[i].length}</div><div style="font-size:11px;color:var(--t3)">${rxFmt(soma(cont[i], d => d.venc))} · ${e.canal}</div></div>`).join('');
+  const lista = inad.filter(d => RX.recebEtapa == null || d.etapa === RX.recebEtapa).sort((a, b) => b.dias - a.dias || b.venc - a.venc);
+  document.getElementById('rx-r-t-inad').innerHTML = lista.map(d => {
+    const e = RX_REGUA[d.etapa], ult = rxReguaUltimo(d);
+    const feito = ult && d.mais && ult.data >= rxAddDias(d.mais.slice(0, 10), e ? e.d : 0);
+    const uid = d.u ? rxEsc(d.u.uid) : '';
+    return `<tr><td><span class="tag" style="background:${e ? e.cor : '#888'}22;color:${e ? e.cor : 'var(--t2)'};border:1px solid ${e ? e.cor : '#888'}55">${e ? e.nome.split(' · ')[0] : '—'}</span>${feito ? ' <span class="tag tg" title="Contato registrado nesta etapa">✓ feito</span>' : ''}</td>`
+      + `<td>${rxEsc(rxEmpCurto(d.obra))}</td><td>${d.u ? `<a href="#" onclick="rxAbrirUnid('${uid}');return false"><b style="color:var(--t)">${rxEsc(d.u.unidade)}</b></a>` : '—'}</td><td>${rxEsc(d.cli)}</td>`
+      + `<td class="r ${d.dias > 30 ? 'dn' : ''}">${d.dias}</td><td class="r">${d.n}</td><td class="r dn">${rxFmtFull(d.venc)}</td>`
+      + `<td style="font-size:11px;color:var(--t3);max-width:220px">${ult ? rxDiaLbl(ult.data) + '/' + String(ult.data).slice(2, 4) + ' · ' + rxEsc(String(ult.resumo).slice(0, 70)) : 'nenhum'}</td>`
+      + `<td style="white-space:nowrap">${d.u ? `<button class="mf" onclick="rxReguaCopiar('${uid}', ${d.etapa})" title="Copia a mensagem desta etapa">📋 Mensagem</button> <button class="mf active" onclick="rxReguaRegistrar('${uid}', ${d.etapa})">✓ Registrar contato</button>` : ''}</td></tr>`;
+  }).join('') || '<tr><td colspan="9" style="color:var(--t3)">Ninguém em atraso nesta etapa. 🎉</td></tr>';
+}
 
 // ── UNIDADES ──
 // Classificação em 5 dimensões: comercial · financeiro · obra · VMD · transferência.
