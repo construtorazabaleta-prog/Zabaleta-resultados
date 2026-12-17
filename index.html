@@ -188,6 +188,7 @@ td.c{text-align:center}
     <button class="mod-tab" id="tab-financeiro" onclick="switchTab('financeiro')">Financeiro</button>
     <button class="mod-tab" id="tab-operacional" onclick="switchTab('operacional')">Operacional</button>
     <button class="mod-tab" id="tab-raiox" onclick="switchTab('raiox')">Raio-X</button>
+    <button class="mod-tab" id="tab-viab" onclick="switchTab('viab')">Viabilidades</button>
   </div>
 
   <!-- FILTRO MÊS COMERCIAL (2026) -->
@@ -1651,7 +1652,7 @@ td.c{text-align:center}
   <button data-rxsec="receb" onclick="rxSec('receb')">Recebíveis e inadimplência</button>
   <button data-rxsec="estoque" onclick="rxSec('estoque')">Estoque</button>
   <button data-rxsec="dem" onclick="rxSec('dem')">Demandas de clientes <span class="rx-nbadge" id="rx-dem-badge" style="display:none"></span></button>
-  <button data-rxsec="dre" onclick="rxSec('dre')">DRE, BP e viabilidade<span class="fase">fase 5</span></button>
+  <button data-rxsec="dre" onclick="rxSec('dre')">DRE, BP e viabilidade</button>
 </div>
 
 <!-- DIA A DIA -->
@@ -1883,11 +1884,71 @@ td.c{text-align:center}
 </div>
 <div class="rx-modal" id="rx-u-modal" onclick="if (event.target === this) rxFecharFicha()"><div class="rx-box rx-modal-box" id="rx-u-ficha"></div></div>
 <div class="rx-modal" id="rx-d-modal" onclick="if (event.target === this) rxDemFechar()"><div class="rx-box rx-modal-box" id="rx-d-box" style="max-width:760px"></div></div>
-<div id="rx-sec-dre" style="display:none" class="rx-futuro"><div class="empty"><span class="empty-icon">📊</span><b>DRE, BP e viabilidade</b> · fase 5
-  <ul style="text-align:left;display:inline-block"><li>DRE gerencial mensal por obra e consolidado</li><li>BP gerencial: saldo de abertura + resultado mês a mês</li><li>Viabilidade x orçado x realizado</li></ul></div></div>
+<div id="rx-sec-dre" style="display:none">
+  <div class="rx-box" id="rx-dre-viab"></div>
+  <div class="rx-box rx-futuro"><h4>DRE e BP gerenciais</h4><div class="sub">Entram quando o Sienge estiver conectado (receitas e despesas por obra).</div>
+    <ul><li>DRE gerencial mensal por empreendimento e consolidado</li><li>BP gerencial: saldo de abertura + resultado mês a mês</li><li>Viabilidade x orçado x realizado (custos)</li></ul></div>
+</div>
 
 <div style="height:40px"></div>
 </div><!-- /pane-raiox -->
+
+<!-- ══════ VIABILIDADES ══════ -->
+<div id="pane-viab" class="wrap" style="display:none">
+<style>
+.vb-grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:12px;margin-bottom:12px}
+#vb-map{height:380px;border-radius:8px;border:1px solid var(--b);background:var(--bg3)}
+.vb-lista tr{cursor:pointer}.vb-lista tr.sel td{background:rgba(201,148,58,.12)}
+.vb-st{display:inline-block;font-size:10px;padding:1px 7px;border-radius:10px;border:1px solid currentColor;white-space:nowrap}
+.vb-det-grid{display:grid;grid-template-columns:minmax(0,430px) minmax(0,1fr);gap:12px}
+.vb-f{display:grid;grid-template-columns:1fr 130px;gap:6px 8px;align-items:center;font-size:12px;color:var(--t2)}
+.vb-f .rx-in{width:100%;text-align:right}
+.vb-f .vb-h{grid-column:1/-1;font-family:'Barlow Condensed',sans-serif;font-size:12px;letter-spacing:.8px;text-transform:uppercase;color:var(--gold);margin-top:10px;border-bottom:1px solid var(--b);padding-bottom:3px}
+.vb-f .vb-hint{grid-column:1/-1;font-size:10px;color:var(--t3);margin-top:-3px}
+.vb-lin{grid-column:1/-1;display:grid;grid-template-columns:1fr 54px 100px 22px;gap:5px;align-items:center}
+.vb-lin .rx-in{text-align:left}.vb-lin .rx-in.n{text-align:right}
+.vb-x{background:none;border:none;color:var(--t3);cursor:pointer;font-size:14px}
+.vb-res td,.vb-res th{padding:5px 8px;font-size:12px}.vb-res td.r,.vb-res th.r{text-align:right;white-space:nowrap}
+.vb-res tr.tot td{font-weight:700;color:var(--t);border-top:1px solid var(--b2)}
+.vb-res tr.ref td{color:var(--t3);font-style:italic}
+.vb-pos{color:#5cb85c}.vb-neg{color:#e06c5a}
+.vb-acts{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0 0}
+.vb-cab{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin-bottom:10px}
+.vb-cab label{font-size:10px;color:var(--t3);letter-spacing:.6px;text-transform:uppercase;display:block;margin-bottom:3px}
+.vb-cab .rx-in,.vb-cab select{width:100%}
+.vb-dirty{color:var(--gold);font-size:11px}
+@media(max-width:1000px){.vb-grid,.vb-det-grid{grid-template-columns:1fr}}
+</style>
+
+<div class="sec-head">
+  <span class="sec-num" style="background:var(--gold)">VB</span>
+  <span class="sec-title">Viabilidades</span>
+  <span class="sec-sub" id="vb-status">Carregando...</span>
+</div>
+<div class="rx-bar">
+  <button class="mf active" onclick="vbNovo()">+ Novo estudo</button>
+  <div class="rx-grp"><span class="rx-lbl">Status</span><select class="rx-sel" id="vb-f-st" onchange="vbRender()"></select></div>
+  <div class="rx-grp" style="margin-left:auto">
+    <span class="tpill" id="vb-cub-pill">CUB —</span>
+    <span id="vb-conta" style="display:flex;gap:6px;align-items:center;font-size:11px;color:var(--t3)"></span>
+  </div>
+</div>
+<div class="rx-demo" id="vb-demo" style="display:none">⚠ Sem login: aparece só o estudo do Dom Joaquim de exemplo e nada do que você alterar é gravado. Entre com o Google para ver e salvar os estudos.</div>
+
+<div class="vb-grid">
+  <div class="rx-box" style="padding:10px;margin:0">
+    <div id="vb-map"></div>
+    <div class="sub" style="margin:6px 0 0" id="vb-map-sub">Clique num ponto para abrir o estudo.</div>
+  </div>
+  <div class="rx-box" style="margin:0"><h4>Estudos</h4><div class="sub">Margem = lucro ÷ VGV. Δ = atual contra a base (base corrigida pelo CUB).</div>
+    <div class="tw" style="max-height:330px;overflow:auto"><table class="vb-lista"><thead><tr><th>Estudo</th><th>Status</th><th style="text-align:right">VGV</th><th style="text-align:right">Lucro</th><th style="text-align:right">Margem</th><th style="text-align:right">Δ base</th></tr></thead><tbody id="vb-lista"></tbody></table></div>
+  </div>
+</div>
+
+<div id="vb-det"></div>
+<div style="height:40px"></div>
+</div><!-- /pane-viab -->
+
 
 <!-- /pane-rh -->
 <!-- /wrap -->
@@ -4756,12 +4817,14 @@ function switchTab(tab) {
   document.getElementById('pane-financeiro').style.display = tab==='financeiro'?'':'none';
   document.getElementById('pane-operacional').style.display = tab==='operacional'?'':'none';
   document.getElementById('pane-raiox').style.display = tab==='raiox'?'':'none';
+  document.getElementById('pane-viab').style.display = tab==='viab'?'':'none';
   const filtroMes = document.getElementById('filtro-mes-wrap');
   if(filtroMes) filtroMes.style.display = tab==='comercial'?'flex':'none';
   if(tab==='rh' && !LIVE_RH_RH_loaded) loadRH();
   if(tab==='financeiro' && !LIVE_FIN_loaded) loadFinanceiro();
   if(tab==='operacional' && !LIVE_OP_loaded) loadOperacional();
   if(tab==='raiox' && !RX.loaded) rxLoad();
+  if(tab==='viab') vbRender();
 }
 
 
@@ -5304,20 +5367,21 @@ async function rxLoad() {
       rxIngestIndices(j.indices);
       rxIngestUnid(j.unidades, j.histUnidades, j.empreendimentos, j.parcManuais, j.vmdMensal, j.atendimentos, j.distratos);
       rxIngestFluxo(j.fluxo);
+      rxIngestViab(j.viab, j.viabV);
       RX.demo = false; RX.atualizadoEm = j.atualizadoEm || ''; RX.usuario = j.usuario;
-      rxRenderConta(); rxPrepFiltros(); rxRender();
+      rxRenderConta(); rxPrepFiltros(); rxRender(); vbAposCarga();
       return;
     } catch (e) {
       console.error('[RX]', e);
       RX.usuario = null;
       if (e.codigo === 'AUTH') rxSetToken('');
-      rxDemo(); rxRenderConta(); rxPrepFiltros(); rxRender();
+      rxDemo(); rxRenderConta(); rxPrepFiltros(); rxRender(); vbAposCarga();
       st.textContent = e.codigo === 'SEM_ACESSO' ? 'Sem acesso' : 'Falha: ' + e.message;
       rxMostrarLogin(e.codigo === 'SEM_ACESSO' ? e.message + ' Ou entre com outra conta.' : e.codigo === 'AUTH' ? e.message : 'Não consegui ler a planilha (' + e.message + '). Tente entrar de novo.');
       return;
     }
   }
-  rxDemo(); rxRenderConta(); rxPrepFiltros(); rxRender();
+  rxDemo(); rxRenderConta(); rxPrepFiltros(); rxRender(); vbAposCarga();
   rxMostrarLogin();
 }
 
@@ -5367,7 +5431,7 @@ function rxDemo() {
   RX_PILOTO_MZ.forEach(([uid, un, tipo, andar, ap, apc, at, fr]) => RX.unidades.push({ uid, empreendimento: 'Residencial Miguel Zabaleta', unidade: un, tipo, andar,
     area_privativa: ap, area_privativa_coberta: apc, area_total: at, fracao_ideal: fr, situacao: 'disponível' }));
   rxRebuildRows(); rxPrepFiltrosUnid();
-  RX.demo = true; RX.atualizadoEm = '';
+  RX.demo = true; RX.atualizadoEm = ''; RX.viab = null; RX.viabV = null;
 }
 
 // ── FILTROS / CONTROLES ──
@@ -5428,6 +5492,7 @@ function rxRender() {
   if (RX.sec === 'estoque') rxRenderEstoque();
   if (RX.sec === 'receb') rxRenderReceb();
   if (RX.sec === 'dem') rxRenderDem();
+  if (RX.sec === 'dre') rxRenderDre();
   rxDemBadge();
 }
 
@@ -7519,6 +7584,420 @@ if (window.Chart) Chart.register({
   },
 });
 zbTemaBtn();
+
+// ══════ VIABILIDADES ══════
+// Estudos (terreno/empreendimento) com premissas editáveis; "Gerar base" congela uma versão de referência e
+// "Salvar revisão" tira fotos para acompanhar. Comparações com a base sempre com a base corrigida pelo CUB.
+const VB = { sel: null, ed: null, campos: null, dirty: false, cmp: '', map: null, layer: null, marcar: false };
+const VB_STATUS = [['estudo', 'Estudo', '#8ab4f8'], ['em análise', 'Em análise', '#d4a855'], ['aprovado', 'Aprovado', '#5cb85c'],
+  ['lançado', 'Lançado', '#c9943a'], ['descartado', 'Descartado', '#8a8580']];
+const vbStCor = s => (VB_STATUS.find(x => x[0] === s) || VB_STATUS[0])[2];
+const vbStNome = s => (VB_STATUS.find(x => x[0] === s) || [s, s || 'Estudo'])[1];
+const VB_PADRAO = () => ({ area_total: 0, cub: RX.cubAtual || 0, cub_ind_venda: 1.9, area_apto: 0, area_loja: 0, preco_apto: 0, preco_loja: 0,
+  unidades: 0, pavimentos: 0, extras: [], desconto_pct: 7.5, corretagem_pct: 6, custo_m2: 0, custo_obs: '', impostos_pct: 4, impostos_deducao: 0,
+  desp_fixa_meses: 36, desp_fixa_mensal: 0, marketing_pct: 2.6, terreno: 0, potencial_qtd: 0, potencial_valor: 0, outros: [] });
+const VB_DEMO_P = { area_total: 18969.08, cub: 3269.93, cub_ind_venda: 1.9, area_apto: 10233.09, area_loja: 0, preco_apto: 13400, preco_loja: 13400,
+  unidades: 72, pavimentos: 16,
+  extras: [{ desc: 'Vagas simples cobertas extras', qtd: 1, valor: 60000 }, { desc: 'Vagas simples descobertas extras', qtd: 6, valor: 30000 },
+    { desc: 'Vagas duplas cobertas extras', qtd: 6, valor: 80000 }, { desc: 'Vagas duplas descobertas extras', qtd: 4, valor: 50000 },
+    { desc: 'Garagem privativa', qtd: 2, valor: 150000 }],
+  desconto_pct: 7.5, corretagem_pct: 6, custo_m2: 3100, custo_obs: 'Tower (R$ 62 mi / 23.000 m²) + 15%',
+  impostos_pct: 4, impostos_deducao: 4200000, desp_fixa_meses: 36, desp_fixa_mensal: 150000, marketing_pct: 2.6,
+  terreno: 8000000, potencial_qtd: 100, potencial_valor: 5736.08, outros: [] };
+
+/** Conta da viabilidade (mesma lógica da planilha de estudos). */
+function vbCalc(p) {
+  const n = k => rxNum(p[k]);
+  const lst = a => Array.isArray(a) ? a : [];
+  const extras = lst(p.extras).reduce((a, x) => a + rxNum(x.qtd) * rxNum(x.valor), 0);
+  const aptos = n('preco_apto') * n('area_apto'), lojas = (n('preco_loja') || n('preco_apto')) * n('area_loja');
+  const vgv = aptos + lojas + extras, vgvTrad = n('cub_ind_venda') * n('cub') * n('area_total');
+  const desconto = vgv * n('desconto_pct') / 100, liquido = vgv - desconto;
+  const corretagem = liquido * n('corretagem_pct') / 100;
+  const custoDireto = n('custo_m2') * n('area_total');
+  const impostos = Math.max(0, liquido - corretagem - n('impostos_deducao')) * n('impostos_pct') / 100;
+  const despFixa = n('desp_fixa_meses') * n('desp_fixa_mensal');
+  const marketing = vgv * n('marketing_pct') / 100;
+  const terreno = n('terreno'), potencial = n('potencial_qtd') * n('potencial_valor');
+  const outros = lst(p.outros).reduce((a, x) => a + rxNum(x.valor), 0);
+  const custo = corretagem + custoDireto + impostos + despFixa + marketing + terreno + potencial + outros;
+  const lucro = liquido - custo, priv = n('area_apto') + n('area_loja');
+  return { vgvTrad, aptos, lojas, extras, vgv, desconto, liquido, corretagem, custoDireto, impostos, despFixa, marketing, terreno, potencial, outros,
+    custo, lucro, margem: vgv ? lucro / vgv : 0, sobreCusto: custo ? lucro / custo : 0, pctTerreno: vgv ? terreno / vgv : 0,
+    m2Trad: priv ? (vgvTrad - extras) / priv : 0, m2Venda: priv ? (aptos + lojas) / priv : 0, cub: n('cub'), area: n('area_total') };
+}
+
+function rxIngestViab(e, v) {
+  const obj = t => t && t.cols ? t.rows.map(r => Object.fromEntries(t.cols.map((c, i) => [c, r[i] ?? '']))) : [];
+  const js = s => { try { return typeof s === 'string' && s ? JSON.parse(s) : (s && typeof s === 'object' ? s : {}); } catch (x) { return {}; } };
+  RX.viab = obj(e).map(x => Object.assign(x, { lat: x.lat === '' ? null : +x.lat, lng: x.lng === '' ? null : +x.lng }));
+  RX.viabV = obj(v).map(x => Object.assign(x, { data: String(x.data || '').replace(/^'/, '').slice(0, 10), cub: rxNum(x.cub), premissas: js(x.premissas) }));
+}
+function vbDemo() {
+  RX.viab = [{ id: 'VDEMO', nome: 'Dom Joaquim 1399', empreendimento: '', endereco: 'Rua Dom Joaquim, 1399', cidade: 'Pelotas - RS', lat: null, lng: null,
+    status: 'estudo', obs: 'VF compactos - 16 pavimentos - 72 aptos' }];
+  RX.viabV = [{ id: 'WDEMO1', estudo_id: 'VDEMO', nome: 'Planilha 15/04/2026', tipo: 'revisao', data: '2026-04-15', cub: 3269.93, premissas: JSON.parse(JSON.stringify(VB_DEMO_P)) },
+    { id: 'WDEMO2', estudo_id: 'VDEMO', nome: 'Atual', tipo: 'atual', data: '2026-04-15', cub: 3269.93, premissas: JSON.parse(JSON.stringify(VB_DEMO_P)) }];
+}
+const vbVersoes = id => (RX.viabV || []).filter(v => v.estudo_id === id).sort((a, b) => (a.data + a.criado_em).localeCompare(b.data + b.criado_em));
+const vbAtual = id => (RX.viabV || []).find(v => v.estudo_id === id && v.tipo === 'atual');
+const vbBase = id => (RX.viabV || []).find(v => v.estudo_id === id && v.tipo === 'base');
+/** Fator para levar um valor da data da versão até o CUB de referência (o CUB da versão atual). */
+const vbFator = (v, cubRef) => v && rxNum(v.premissas && v.premissas.cub) && cubRef ? cubRef / rxNum(v.premissas.cub) : 1;
+
+function vbAposCarga() {
+  if (RX.demo && !(RX.viab || []).length) vbDemo();
+  if (TAB_ATIVO === 'viab') vbRender();
+  if (RX.sec === 'dre') rxRenderDre();
+}
+function vbAbrirAba() { switchTab('viab'); }
+function vbRender() {
+  if (!RX.loaded) { rxLoad(); return; }
+  if (!RX.viab) { if (RX.demo) vbDemo(); else { RX.viab = []; RX.viabV = []; } }
+  document.getElementById('vb-demo').style.display = RX.demo ? '' : 'none';
+  document.getElementById('vb-status').textContent = RX.demo ? 'Sem login · exemplo' : `${RX.viab.length} estudo(s)`;
+  document.getElementById('vb-cub-pill').innerHTML = RX.cubAtual ? `CUB <b>${RX.cubAtual.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</b> · ${rxMesLbl(RX.cubAtualMes)}` : 'CUB —';
+  const u = RX.usuario;
+  document.getElementById('vb-conta').innerHTML = u ? `<span>${rxEsc(u.nome || u.email)}</span><span class="tag ${u.perfil === 'leitor' ? 'tgray' : 'tg'}">${rxEsc(u.perfil)}</span>`
+    : `<button class="mf active" onclick="switchTab('raiox');rxMostrarLogin()">Entrar com Google</button>`;
+  const fs = document.getElementById('vb-f-st'), fv = fs.value;
+  fs.innerHTML = '<option value="">Todos</option>' + VB_STATUS.map(([k, n]) => `<option value="${k}">${n}</option>`).join('');
+  fs.value = fv;
+  vbRenderLista(); vbRenderMapa();
+  if (VB.sel && !RX.viab.some(e => e.id === VB.sel)) { VB.sel = null; VB.ed = null; }
+  if (!VB.sel && RX.viab.length) vbAbrir(RX.viab[0].id, true); else vbRenderDet();
+}
+function vbFiltrados() { const st = document.getElementById('vb-f-st').value; return (RX.viab || []).filter(e => !st || e.status === st); }
+function vbRenderLista() {
+  const pct = x => (x * 100).toFixed(1).replace('.', ',') + '%';
+  const linhas = vbFiltrados().map(e => {
+    const a = vbAtual(e.id), b = vbBase(e.id); const r = a ? vbCalc(a.premissas) : null;
+    const rb = b ? vbCalc(b.premissas) : null; const dm = r && rb ? r.margem - rb.margem : null;
+    return `<tr class="${e.id === VB.sel ? 'sel' : ''}" onclick="vbAbrir('${rxEsc(e.id)}')"><td><b>${rxEsc(e.nome)}</b><br><span style="font-size:10px;color:var(--t3)">${rxEsc(e.empreendimento || e.endereco || '')}</span></td>
+      <td><span class="vb-st" style="color:${vbStCor(e.status)}">${vbStNome(e.status)}</span></td>
+      <td class="r">${r ? rxFmt(r.vgv) : '—'}</td><td class="r">${r ? rxFmt(r.lucro) : '—'}</td><td class="r">${r ? pct(r.margem) : '—'}</td>
+      <td class="r ${dm === null ? '' : dm >= 0 ? 'vb-pos' : 'vb-neg'}">${dm === null ? '<span style="color:var(--t3)">sem base</span>' : (dm >= 0 ? '+' : '') + (dm * 100).toFixed(1).replace('.', ',') + ' p.p.'}</td></tr>`;
+  });
+  document.getElementById('vb-lista').innerHTML = linhas.join('') || '<tr><td colspan="6" style="color:var(--t3)">Nenhum estudo. Clique em "+ Novo estudo".</td></tr>';
+}
+
+// ── Mapa (Leaflet + OpenStreetMap) ──
+let vbLeafletP = null;
+function vbLeaflet() {
+  if (window.L) return Promise.resolve();
+  if (vbLeafletP) return vbLeafletP;
+  vbLeafletP = new Promise((ok, falha) => {
+    const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css'; document.head.appendChild(css);
+    const sc = document.createElement('script'); sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js';
+    sc.onload = ok; sc.onerror = () => { vbLeafletP = null; falha(new Error('mapa não carregou')); }; document.head.appendChild(sc);
+  });
+  return vbLeafletP;
+}
+async function vbRenderMapa() {
+  try { await vbLeaflet(); } catch (e) { document.getElementById('vb-map-sub').textContent = 'Não consegui carregar o mapa.'; return; }
+  if (!VB.map) {
+    VB.map = L.map('vb-map', { zoomControl: true }).setView([-31.7654, -52.3376], 13);
+    VB.tiles = L.tileLayer('https://{s}.basemaps.cartocdn.com/' + (zbClaro() ? 'light_all' : 'dark_all') + '/{z}/{x}/{y}{r}.png',
+      { maxZoom: 19, attribution: '&copy; OpenStreetMap &copy; CARTO' }).addTo(VB.map);
+    VB.layer = L.layerGroup().addTo(VB.map);
+    VB.map.on('click', ev => { if (!VB.marcar || !VB.campos) return; VB.campos.lat = +ev.latlng.lat.toFixed(6); VB.campos.lng = +ev.latlng.lng.toFixed(6);
+      VB.marcar = false; vbSujo(); vbRenderMapa(); vbRenderDet(); });
+  }
+  setTimeout(() => VB.map.invalidateSize(), 50);
+  VB.layer.clearLayers(); const pts = [];
+  vbFiltrados().forEach(e => {
+    const lat = e.id === VB.sel && VB.campos ? VB.campos.lat : e.lat, lng = e.id === VB.sel && VB.campos ? VB.campos.lng : e.lng;
+    if (lat === null || lat === undefined || lat === '' || lng === null || lng === '') return;
+    const a = vbAtual(e.id), r = a ? vbCalc(a.premissas) : null; pts.push([lat, lng]);
+    L.circleMarker([lat, lng], { radius: e.id === VB.sel ? 11 : 8, color: vbStCor(e.status), weight: 2, fillColor: vbStCor(e.status), fillOpacity: e.id === VB.sel ? .85 : .5 })
+      .bindTooltip(`<b>${rxEsc(e.nome)}</b><br>${vbStNome(e.status)}${r ? '<br>VGV ' + rxFmt(r.vgv) + ' · margem ' + (r.margem * 100).toFixed(1).replace('.', ',') + '%' : ''}`)
+      .on('click', () => vbAbrir(e.id)).addTo(VB.layer);
+  });
+  const sem = vbFiltrados().filter(e => e.lat === null || e.lat === undefined || e.lat === '').length;
+  document.getElementById('vb-map-sub').textContent = VB.marcar ? '📍 Clique no mapa para marcar o local do estudo.'
+    : 'Clique num ponto para abrir o estudo.' + (sem ? ` ${sem} estudo(s) ainda sem local: use "Localizar" ou "Marcar no mapa".` : '');
+  if (pts.length && !VB.fitFeito) { VB.fitFeito = true; VB.map.fitBounds(pts, { maxZoom: 15, padding: [30, 30] }); }
+}
+async function vbLocalizar() {
+  const c = VB.campos; if (!c) return;
+  const q = [c.endereco, c.cidade].filter(Boolean).join(', ');
+  if (!q) { rxToast('Preencha o endereço.'); return; }
+  rxToast('Procurando endereço…', 8000);
+  try {
+    const r = await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=br&q=' + encodeURIComponent(q), { headers: { 'Accept-Language': 'pt-BR' } });
+    const j = await r.json();
+    if (!j.length) { rxToast('Endereço não encontrado. Use "Marcar no mapa".', 5000); return; }
+    c.lat = +(+j[0].lat).toFixed(6); c.lng = +(+j[0].lon).toFixed(6); vbSujo();
+    VB.map && VB.map.setView([c.lat, c.lng], 16); vbRenderMapa(); vbRenderDet();
+    rxToast('Achei: ' + j[0].display_name.split(',').slice(0, 3).join(','), 5000);
+  } catch (e) { rxToast('⚠ Busca de endereço falhou: ' + e.message, 5000); }
+}
+function vbMarcar() { VB.marcar = !VB.marcar; vbRenderMapa(); document.getElementById('vb-map').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+
+// ── Detalhe / edição ──
+function vbAbrir(id, semRolar) {
+  if (VB.dirty && VB.sel !== id && !confirm('Há alterações não salvas neste estudo. Descartar?')) return;
+  const e = (RX.viab || []).find(x => x.id === id); if (!e) return;
+  VB.sel = id; VB.dirty = false; VB.marcar = false;
+  const a = vbAtual(id);
+  VB.ed = JSON.parse(JSON.stringify(a ? a.premissas : VB_PADRAO()));
+  VB.campos = { nome: e.nome, empreendimento: e.empreendimento, endereco: e.endereco, cidade: e.cidade, lat: e.lat, lng: e.lng, status: e.status || 'estudo', obs: e.obs };
+  const b = vbBase(id), revs = vbVersoes(id).filter(v => v.tipo !== 'atual');
+  VB.cmp = b ? b.id : revs.length ? revs[revs.length - 1].id : '';
+  vbRenderLista(); vbRenderMapa(); vbRenderDet();
+  if (!semRolar) document.getElementById('vb-det').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+function vbNovo() {
+  if (VB.dirty && !confirm('Há alterações não salvas. Descartar?')) return;
+  const id = 'tmp' + Date.now().toString(36);
+  RX.viab = RX.viab || []; RX.viabV = RX.viabV || [];
+  RX.viab.unshift({ id, nome: 'Novo estudo', empreendimento: '', endereco: '', cidade: 'Pelotas - RS', lat: null, lng: null, status: 'estudo', obs: '', novo: true });
+  VB.dirty = false; vbAbrir(id); VB.dirty = true; vbRenderDet();
+}
+function vbSujo() { VB.dirty = true; const el = document.getElementById('vb-dirty'); if (el) el.textContent = '● alterações não salvas'; }
+function vbSet(k, v, num) { VB.ed[k] = num ? (v === '' ? 0 : +v) : v; vbSujo(); vbRenderRes(); }
+function vbSetCampo(k, v) { VB.campos[k] = v; vbSujo(); if (k === 'status') vbRenderMapa(); }
+function vbLista(tipo, i, k, v, num) { VB.ed[tipo][i][k] = num ? (v === '' ? 0 : +v) : v; vbSujo(); vbRenderRes(); if (num) vbRenderListaTot(tipo); }
+function vbListaAdd(tipo) { VB.ed[tipo] = VB.ed[tipo] || []; VB.ed[tipo].push(tipo === 'extras' ? { desc: '', qtd: 1, valor: 0 } : { desc: '', valor: 0 }); vbSujo(); vbRenderDet(); }
+function vbListaDel(tipo, i) { VB.ed[tipo].splice(i, 1); vbSujo(); vbRenderDet(); }
+function vbRenderListaTot() {}
+function vbUsarCubAtual() { if (!RX.cubAtual) return; VB.ed.cub = RX.cubAtual; vbSujo(); vbRenderDet(); }
+
+function vbRenderDet() {
+  const box = document.getElementById('vb-det');
+  const e = (RX.viab || []).find(x => x.id === VB.sel);
+  if (!e || !VB.ed) { box.innerHTML = ''; return; }
+  const p = VB.ed, c = VB.campos;
+  const inp = (k, lbl, step, hint) => `<span>${lbl}</span><input class="rx-in" type="number" step="${step || 'any'}" value="${p[k] ?? ''}" oninput="vbSet('${k}', this.value, true)">${hint ? `<span class="vb-hint">${hint}</span>` : ''}`;
+  const emps = Object.keys(RX.emps || {}).sort();
+  const lista = (tipo, titulo, comQtd) => `<span class="vb-h">${titulo}</span>` + (p[tipo] || []).map((x, i) => `<div class="vb-lin">
+      <input class="rx-in" value="${rxEsc(x.desc)}" placeholder="descrição" oninput="vbLista('${tipo}', ${i}, 'desc', this.value)">
+      ${comQtd ? `<input class="rx-in n" type="number" step="any" value="${x.qtd ?? ''}" title="quantidade" oninput="vbLista('${tipo}', ${i}, 'qtd', this.value, true)">` : '<span></span>'}
+      <input class="rx-in n" type="number" step="any" value="${x.valor ?? ''}" title="${comQtd ? 'valor unitário' : 'valor'}" oninput="vbLista('${tipo}', ${i}, 'valor', this.value, true)">
+      <button class="vb-x" title="remover" onclick="vbListaDel('${tipo}', ${i})">×</button></div>`).join('')
+    + `<div style="grid-column:1/-1"><button class="mf" style="font-size:10px" onclick="vbListaAdd('${tipo}')">+ adicionar</button>${comQtd ? '<span class="vb-hint" style="margin-left:8px">qtd × valor unitário</span>' : ''}</div>`;
+  const versoes = vbVersoes(e.id).filter(v => v.tipo !== 'atual');
+  box.innerHTML = `<div class="rx-box">
+    <div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap"><h4 style="font-size:17px">${rxEsc(c.nome || 'Estudo')}</h4>
+      <span class="vb-st" style="color:${vbStCor(c.status)}">${vbStNome(c.status)}</span><span class="vb-dirty" id="vb-dirty">${VB.dirty ? '● alterações não salvas' : ''}</span></div>
+    <div class="sub">${e.novo ? 'Estudo novo: preencha e clique em Salvar.' : 'A versão "Atual" é a que você edita. "Gerar base" congela a referência para acompanhar; "Salvar revisão" guarda uma foto para comparar depois.'}</div>
+    <div class="vb-cab">
+      <div><label>Nome</label><input class="rx-in" value="${rxEsc(c.nome)}" oninput="vbSetCampo('nome', this.value)"></div>
+      <div><label>Status</label><select class="rx-sel" onchange="vbSetCampo('status', this.value);vbRenderDet()">${VB_STATUS.map(([k, n]) => `<option value="${k}" ${c.status === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+      <div><label>Empreendimento (Raio-X)</label><select class="rx-sel" onchange="vbSetCampo('empreendimento', this.value);vbRenderDet()"><option value="">— só estudo —</option>${emps.map(n => `<option ${c.empreendimento === n ? 'selected' : ''}>${rxEsc(n)}</option>`).join('')}</select></div>
+      <div><label>Endereço</label><input class="rx-in" value="${rxEsc(c.endereco)}" oninput="vbSetCampo('endereco', this.value)"></div>
+      <div><label>Cidade</label><input class="rx-in" value="${rxEsc(c.cidade)}" oninput="vbSetCampo('cidade', this.value)"></div>
+      <div><label>Local no mapa</label><div style="display:flex;gap:5px"><button class="mf" onclick="vbLocalizar()">Localizar</button><button class="mf ${VB.marcar ? 'active' : ''}" onclick="vbMarcar()">Marcar no mapa</button></div>
+        <span style="font-size:10px;color:var(--t3)">${c.lat !== null && c.lat !== undefined && c.lat !== '' ? `${(+c.lat).toFixed(5)}, ${(+c.lng).toFixed(5)}` : 'sem local'}</span></div>
+      <div style="grid-column:1/-1"><label>Observações</label><input class="rx-in" value="${rxEsc(c.obs)}" oninput="vbSetCampo('obs', this.value)"></div>
+    </div>
+    <div class="vb-det-grid">
+      <div class="vb-f">
+        <span class="vb-h">Produto</span>
+        ${inp('area_total', 'Área total construída (m²)')}${inp('area_apto', 'Área privativa de aptos (m²)')}${inp('area_loja', 'Área privativa de lojas (m²)')}
+        ${inp('unidades', 'Unidades', 1)}${inp('pavimentos', 'Pavimentos', 1)}
+        <span class="vb-h">Venda</span>
+        ${inp('preco_apto', 'R$/m² privativo — aptos')}${inp('preco_loja', 'R$/m² privativo — lojas')}
+        <span>CUB (R$/m²) ${RX.cubAtual && Math.abs(rxNum(p.cub) - RX.cubAtual) > .005 ? `<button class="mf" style="font-size:10px;padding:1px 6px" onclick="vbUsarCubAtual()" title="CUB de ${rxMesLbl(RX.cubAtualMes)}">usar atual</button>` : ''}</span><input class="rx-in" type="number" step="any" value="${p.cub ?? ''}" oninput="vbSet('cub', this.value, true)">
+        ${inp('cub_ind_venda', 'CUB indicador de venda (×)', 'any', 'Só referência: VGV tradicional = CUB × indicador × área total.')}
+        ${lista('extras', 'Vagas e extras vendidos à parte', true)}
+        <span class="vb-h">Deduções da receita</span>
+        ${inp('desconto_pct', 'Descontos (% do VGV)')}${inp('corretagem_pct', 'Corretagem (% da receita líquida)')}
+        <span class="vb-h">Custos</span>
+        ${inp('custo_m2', 'Custo direto (R$/m² construído)', 'any', rxNum(p.cub) && rxNum(p.custo_m2) ? `= ${(rxNum(p.custo_m2) / rxNum(p.cub)).toFixed(3).replace('.', ',')} CUB/m²` : '')}
+        <span>Referência do custo</span><input class="rx-in" style="text-align:left" value="${rxEsc(p.custo_obs || '')}" oninput="VB.ed.custo_obs=this.value;vbSujo()">
+        ${inp('impostos_pct', 'Impostos (%)')}${inp('impostos_deducao', 'Dedução da base dos impostos (R$)', 'any', 'Base = receita líquida − corretagem − dedução.')}
+        ${inp('desp_fixa_meses', 'Despesa fixa: meses', 1)}${inp('desp_fixa_mensal', 'Despesa fixa: R$ por mês')}
+        ${inp('marketing_pct', 'Marketing / lançamento (% do VGV)')}${inp('terreno', 'Terreno (R$)')}
+        ${inp('potencial_qtd', 'Transferência de potencial: quantidade')}${inp('potencial_valor', 'Transferência de potencial: R$ unitário')}
+        ${lista('outros', 'Outros custos', false)}
+      </div>
+      <div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px"><span class="rx-lbl">Comparar com</span>
+          <select class="rx-sel" onchange="VB.cmp=this.value;vbRenderRes()"><option value="">— nada —</option>${versoes.map(v => `<option value="${v.id}" ${VB.cmp === v.id ? 'selected' : ''}>${rxEsc(v.nome)} · ${v.data ? v.data.split('-').reverse().join('/') : ''}${v.tipo === 'base' ? ' (base)' : ''}</option>`).join('')}</select>
+          <span style="font-size:10px;color:var(--t3)">corrigida pelo CUB até o CUB da versão atual</span></div>
+        <div class="tw"><table class="vb-res"><thead id="vb-res-h"></thead><tbody id="vb-res"></tbody></table></div>
+        <div class="vb-acts">
+          <button class="mf active" onclick="vbSalvar()">Salvar</button>
+          <button class="mf" onclick="vbFoto('base')" title="Congela a versão atual como referência (a base anterior fica guardada como base antiga)">Gerar base</button>
+          <button class="mf" onclick="vbFoto('revisao')">Salvar revisão</button>
+          <button class="mf" onclick="VB.dirty=false;vbAbrir('${rxEsc(e.id)}', true)">Desfazer</button>
+          <button class="mf" style="margin-left:auto;color:#e06c5a" onclick="vbExcluir()">Excluir estudo</button>
+        </div>
+        <div id="vb-real"></div>
+      </div>
+    </div>
+  </div>
+  <div class="rx-box"><h4>Versões e acompanhamento</h4><div class="sub">Valores de cada versão levados ao CUB da versão atual, para comparar sem o efeito da inflação da obra.</div>
+    <div style="height:220px;margin-bottom:10px"><canvas id="vb-c-hist"></canvas></div>
+    <div class="tw"><table class="vb-res"><thead><tr><th>Versão</th><th>Tipo</th><th>Data</th><th class="r">CUB</th><th class="r">VGV</th><th class="r">Custo</th><th class="r">Lucro</th><th class="r">Margem</th><th></th></tr></thead><tbody id="vb-vers"></tbody></table></div>
+  </div>`;
+  vbRenderRes(); vbRenderVersoes();
+}
+function vbRenderRes() {
+  const p = VB.ed; if (!p || !document.getElementById('vb-res')) return;
+  const r = vbCalc(p), v = (RX.viabV || []).find(x => x.id === VB.cmp);
+  const rb = v ? vbCalc(v.premissas) : null, f = v ? vbFator(v, rxNum(p.cub)) : 1;
+  const R = x => (x < 0 ? '-R$ ' : 'R$ ') + Math.abs(x).toLocaleString('pt-BR', { maximumFractionDigits: 0 });
+  const pc = x => (x * 100).toFixed(1).replace('.', ',') + '%';
+  const cm = x => r.cub && r.area ? (x / r.cub / r.area).toFixed(3).replace('.', ',') : '—';
+  const linhas = [['VGV tradicional (referência)', 'vgvTrad', 'ref'], ['VGV total', 'vgv', 'tot', 1], ['(−) Descontos', 'desconto', '', -1], ['Receita líquida', 'liquido', 'tot', 1],
+    ['Corretagem', 'corretagem', '', -1], ['Custo direto de construção', 'custoDireto', '', -1], ['Impostos', 'impostos', '', -1], ['Despesa fixa', 'despFixa', '', -1],
+    ['Marketing / lançamento', 'marketing', '', -1], ['Terreno', 'terreno', '', -1], ['Transferência de potencial', 'potencial', '', -1], ['Outros custos', 'outros', '', -1],
+    ['Custo total', 'custo', 'tot', -1], ['Lucro', 'lucro', 'tot', 1]];
+  document.getElementById('vb-res-h').innerHTML = `<tr><th></th><th class="r">Atual</th><th class="r">% VGV</th><th class="r">CUB/m²</th>${v ? `<th class="r">${rxEsc(v.nome)}</th><th class="r">Δ</th>` : ''}</tr>`;
+  const delta = (a, b, sinal) => { const d = a - b; if (Math.abs(d) < 1) return '<td class="r" style="color:var(--t3)">—</td>'; const bom = sinal ? d * sinal > 0 : null;
+    return `<td class="r ${bom === null ? '' : bom ? 'vb-pos' : 'vb-neg'}">${d > 0 ? '+' : ''}${R(d)}</td>`; };
+  let h = linhas.filter(([, k]) => !(k === 'outros' && !r.outros && !(rb && rb.outros)) && !(k === 'potencial' && !r.potencial && !(rb && rb.potencial)))
+    .map(([nome, k, cls, sinal]) => `<tr class="${cls}"><td>${nome}</td><td class="r">${R(r[k])}</td><td class="r">${r.vgv && k !== 'vgvTrad' ? pc(r[k] / r.vgv) : ''}</td><td class="r">${cm(r[k])}</td>
+      ${v ? `<td class="r">${R(rb[k] * f)}</td>${k === 'vgvTrad' ? '<td></td>' : delta(r[k], rb[k] * f, sinal)}` : ''}</tr>`).join('');
+  const ind = [['Margem (lucro ÷ VGV)', 'margem'], ['Lucro ÷ custo', 'sobreCusto'], ['Terreno ÷ VGV', 'pctTerreno']];
+  h += ind.map(([nome, k]) => { const d = rb ? r[k] - rb[k] : 0;
+    return `<tr class="${k === 'margem' ? 'tot' : ''}"><td>${nome}</td><td class="r">${pc(r[k])}</td><td></td><td></td>${v ? `<td class="r">${pc(rb[k])}</td><td class="r ${Math.abs(d) < .0005 ? '' : (k === 'pctTerreno' ? d < 0 : d > 0) ? 'vb-pos' : 'vb-neg'}">${Math.abs(d) < .0005 ? '—' : (d > 0 ? '+' : '') + (d * 100).toFixed(1).replace('.', ',') + ' p.p.'}</td>` : ''}</tr>`; }).join('');
+  h += `<tr class="ref"><td>R$/m² privativo de venda</td><td class="r">${R(r.m2Venda)}</td><td></td><td></td>${v ? `<td class="r">${R(rb.m2Venda * f)}</td><td></td>` : ''}</tr>`;
+  h += `<tr class="ref"><td>R$/m² privativo pelo VGV tradicional</td><td class="r">${R(r.m2Trad)}</td><td></td><td></td>${v ? `<td class="r">${R(rb.m2Trad * f)}</td><td></td>` : ''}</tr>`;
+  document.getElementById('vb-res').innerHTML = h;
+  vbRenderReal(r);
+}
+/** Para estudo ligado a um empreendimento do Raio-X: o que já está vendido + estoque a preço de tabela, contra o VGV da base. */
+function vbRenderReal(r) {
+  const el = document.getElementById('vb-real'); if (!el) return;
+  const emp = VB.campos && VB.campos.empreendimento;
+  if (!emp) { el.innerHTML = ''; return; }
+  const hoje = rxIso(new Date());
+  const us = (RX.unidades || []).filter(u => u.empreendimento === emp && !rxIsDacao(u) && !String(u.situacao || '').toLowerCase().startsWith('removida'));
+  if (!us.length) { el.innerHTML = `<div class="sub" style="margin-top:12px">Nenhuma unidade de ${rxEsc(emp)} no Raio-X.</div>`; return; }
+  const cubHoje = RX.cubAtual || rxNum(VB.ed.cub);
+  const corr = (v, iso) => { const c = rxCubDe(String(iso || hoje).slice(0, 7)); return c && cubHoje ? v / c * cubHoje : v; };
+  let vend = 0, nV = 0, est = 0, nE = 0, perm = 0, nP = 0, areaV = 0, semPreco = 0;
+  us.forEach(u => { const d = rxDims(u, hoje);
+    if (d.com === 'vendida') { vend += corr(rxNum(u.contrato_valor), String(u.contrato_data || '').slice(0, 10)); nV++; if (!rxIsBox(u)) areaV += rxNum(u.area_privativa); }
+    else if (['estoque', 'em lançamento', 'reservada'].includes(d.com)) { const v = rxValorAtual(u); est += v; nE++; if (!v) semPreco++; }
+    else if (['permuta', 'retirada de lucro', 'patrimônio construtora'].includes(d.com)) { perm += rxValorAtual(u); nP++; } });
+  const proj = vend + est, b = vbBase(VB.sel), fb = b ? vbCalc(b.premissas) : null, fat = b ? vbFator(b, cubHoje) : 1;
+  const R = x => 'R$ ' + Math.round(x).toLocaleString('pt-BR');
+  const lin = (n, v, s) => `<tr><td>${n}</td><td class="r">${R(v)}</td><td style="font-size:10px;color:var(--t3)">${s || ''}</td></tr>`;
+  el.innerHTML = `<div class="rx-box" style="margin:12px 0 0;background:var(--bg3)"><h4>Realizado no Raio-X · ${rxEsc(emp)}</h4>
+    <div class="sub">Vendas corrigidas pelo CUB da data do contrato até ${rxMesLbl(RX.cubAtualMes)}; estoque pelo valor de tabela (ou lançamento + INCC).</div>
+    <table class="vb-res" style="width:100%">${lin('Vendido', vend, `${nV} unidade(s)${areaV ? ' · ' + R(vend / areaV) + '/m² priv. (aptos)' : ''}`)}${lin('Estoque a preço de tabela', est, `${nE} unidade(s)${semPreco ? ' · ' + semPreco + ' sem preço' : ''}`)}
+    <tr class="tot"><td>VGV projetado (vendido + estoque)</td><td class="r">${R(proj)}</td><td></td></tr>
+    ${nP ? lin('Permutas / retiradas (fora do VGV)', perm, `${nP} unidade(s)`) : ''}
+    ${fb ? `<tr><td>VGV da base corrigido</td><td class="r">${R(fb.vgv * fat)}</td><td style="font-size:10px" class="${proj >= fb.vgv * fat ? 'vb-pos' : 'vb-neg'}">${proj >= fb.vgv * fat ? '+' : ''}${R(proj - fb.vgv * fat)} (${((proj / (fb.vgv * fat) - 1) * 100).toFixed(1).replace('.', ',')}%)</td></tr>` : `<tr><td colspan="3" style="color:var(--t3)">Gere a base para comparar com o realizado.</td></tr>`}
+    <tr><td>VGV da versão atual</td><td class="r">${R(r.vgv)}</td><td style="font-size:10px;color:var(--t3)">use o realizado para revisar o R$/m² da versão atual</td></tr></table>
+    <div style="font-size:10px;color:var(--t3);margin-top:6px">Custos realizados entram quando o Sienge estiver conectado (contas a pagar por obra).</div></div>`;
+}
+function vbRenderVersoes() {
+  const tb = document.getElementById('vb-vers'); if (!tb) return;
+  const id = VB.sel, cubRef = rxNum(VB.ed.cub);
+  const vs = vbVersoes(id).filter(v => v.tipo !== 'atual'); const tipoNome = { base: 'Base', base_antiga: 'Base antiga', revisao: 'Revisão' };
+  const pc = x => (x * 100).toFixed(1).replace('.', ',') + '%';
+  const lin = vs.map(v => { const r = vbCalc(v.premissas), f = vbFator(v, cubRef);
+    return `<tr><td>${rxEsc(v.nome)}</td><td>${v.tipo === 'base' ? '<b style="color:var(--gold)">Base</b>' : tipoNome[v.tipo] || v.tipo}</td><td>${v.data ? v.data.split('-').reverse().join('/') : ''}</td>
+      <td class="r">${rxNum(v.premissas.cub).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</td><td class="r">${rxFmt(r.vgv * f)}</td><td class="r">${rxFmt(r.custo * f)}</td><td class="r">${rxFmt(r.lucro * f)}</td><td class="r">${pc(r.margem)}</td>
+      <td style="white-space:nowrap"><button class="mf" style="font-size:10px" onclick="VB.cmp='${v.id}';vbRenderDet()">comparar</button>
+        <button class="mf" style="font-size:10px" onclick="vbCarregar('${v.id}')" title="Copia as premissas desta versão para a atual (só grava ao Salvar)">usar</button>
+        <button class="mf" style="font-size:10px" onclick="vbRenomear('${v.id}')">renomear</button>
+        <button class="vb-x" title="excluir versão" onclick="vbDelVersao('${v.id}')">×</button></td></tr>`; });
+  const ra = vbCalc(VB.ed);
+  lin.push(`<tr class="tot"><td>Atual${VB.dirty ? ' (não salva)' : ''}</td><td>Atual</td><td></td><td class="r">${cubRef.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</td><td class="r">${rxFmt(ra.vgv)}</td><td class="r">${rxFmt(ra.custo)}</td><td class="r">${rxFmt(ra.lucro)}</td><td class="r">${pc(ra.margem)}</td><td></td></tr>`);
+  tb.innerHTML = lin.join('');
+  const pts = vs.map(v => ({ nome: v.nome, r: vbCalc(v.premissas), f: vbFator(v, cubRef) })).concat([{ nome: 'Atual', r: ra, f: 1 }]);
+  rxChart('vb-c-hist', { data: { labels: pts.map(x => x.nome), datasets: [
+    { type: 'bar', label: 'Lucro (CUB atual)', data: pts.map(x => x.r.lucro * x.f), backgroundColor: 'rgba(201,148,58,.55)', yAxisID: 'y' },
+    { type: 'bar', label: 'Custo total (CUB atual)', data: pts.map(x => x.r.custo * x.f), backgroundColor: 'rgba(138,133,128,.35)', yAxisID: 'y' },
+    { type: 'line', label: 'Margem', data: pts.map(x => x.r.margem * 100), borderColor: '#5cb85c', backgroundColor: '#5cb85c', yAxisID: 'y2', tension: .2 }] },
+    options: rxChartOpts({ scales: { y: { ticks: { color: '#9a9490', callback: v => rxFmt(v) }, grid: { color: 'rgba(255,255,255,.05)' } },
+      y2: { position: 'right', ticks: { color: '#5cb85c', callback: v => v.toFixed(0) + '%' }, grid: { display: false } }, x: { ticks: { color: '#9a9490' } } },
+      plugins: { legend: { display: true, position: 'bottom', labels: { color: '#9a9490', boxWidth: 10, font: { size: 10 } } },
+        tooltip: { callbacks: { label: c => c.dataset.yAxisID === 'y2' ? `Margem: ${c.parsed.y.toFixed(1).replace('.', ',')}%` : `${c.dataset.label}: ${rxFmtFull(c.parsed.y)}` } } } }) });
+}
+function vbCarregar(id) { const v = (RX.viabV || []).find(x => x.id === id); if (!v) return;
+  VB.ed = JSON.parse(JSON.stringify(v.premissas)); vbSujo(); vbRenderDet(); rxToast(`Premissas de "${v.nome}" carregadas. Clique em Salvar para gravar.`, 5000); }
+
+// ── Gravação ──
+async function vbEnviar(ops, msg) {
+  rxToast('Salvando…', 20000);
+  try {
+    const j = await rxPost({ acao: 'viab', ops });
+    if (j && j.viab) {
+      rxIngestViab(j.viab, j.viabV);
+      if (j.mapa && j.mapa[VB.sel]) VB.sel = j.mapa[VB.sel];
+    } else vbAplicarLocal(ops);
+    rxToast((msg || 'Salvo') + (RX.demo ? ' (sem login, não grava)' : ''));
+    return true;
+  } catch (e) { rxToast('⚠ ' + e.message, 6000); return false; }
+}
+/** Modo demonstração: aplica as operações só na tela. */
+function vbAplicarLocal(ops) {
+  const novo = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+  ops.forEach(o => {
+    if (o.op === 'estudo') { const e = RX.viab.find(x => x.id === o.id); if (e) { Object.assign(e, o.campos); delete e.novo; } }
+    else if (o.op === 'atual') { let v = vbAtual(o.estudo_id); if (!v) { v = { id: novo('W'), estudo_id: o.estudo_id, tipo: 'atual', nome: 'Atual' }; RX.viabV.push(v); }
+      Object.assign(v, { premissas: JSON.parse(JSON.stringify(o.premissas)), cub: o.cub, data: rxIso(new Date()) }); }
+    else if (o.op === 'foto') { if (o.tipo === 'base') RX.viabV.forEach(v => { if (v.estudo_id === o.estudo_id && v.tipo === 'base') v.tipo = 'base_antiga'; });
+      RX.viabV.push({ id: novo('W'), estudo_id: o.estudo_id, tipo: o.tipo, nome: o.nome, data: rxIso(new Date()), cub: o.cub, premissas: JSON.parse(JSON.stringify(o.premissas)) }); }
+    else if (o.op === 'renomear') { const v = RX.viabV.find(x => x.id === o.id); if (v) v.nome = o.nome; }
+    else if (o.op === 'delVersao') RX.viabV = RX.viabV.filter(x => x.id !== o.id || x.tipo === 'atual');
+    else if (o.op === 'delEstudo') { RX.viab = RX.viab.filter(x => x.id !== o.id); RX.viabV = RX.viabV.filter(x => x.estudo_id !== o.id); }
+  });
+}
+function vbOpsSalvar() {
+  const c = VB.campos, r = vbCalc(VB.ed);
+  if (!String(c.nome || '').trim()) { rxToast('Dê um nome ao estudo.'); return null; }
+  return [{ op: 'estudo', id: VB.sel, campos: { nome: c.nome.trim(), empreendimento: c.empreendimento || '', endereco: c.endereco || '', cidade: c.cidade || '',
+    lat: c.lat ?? '', lng: c.lng ?? '', status: c.status || 'estudo', obs: c.obs || '' } },
+    { op: 'atual', estudo_id: VB.sel, cub: rxNum(VB.ed.cub), premissas: VB.ed, resultado: { vgv: r.vgv, custo: r.custo, lucro: r.lucro, margem: r.margem } }];
+}
+async function vbSalvar() {
+  const ops = vbOpsSalvar(); if (!ops) return;
+  if (await vbEnviar(ops, 'Estudo salvo')) { VB.dirty = false; VB.fitFeito = false; vbAbrir(VB.sel, true); }
+}
+async function vbFoto(tipo) {
+  const ops = vbOpsSalvar(); if (!ops) return;
+  const hoje = new Date().toLocaleDateString('pt-BR');
+  if (tipo === 'base') {
+    const b = vbBase(VB.sel);
+    if (!confirm(b ? `Já existe uma base (${b.nome}, ${b.data.split('-').reverse().join('/')}). Gerar uma nova base com os números atuais? A anterior fica guardada como "base antiga".`
+      : 'Gerar a base com os números atuais? Ela passa a ser a referência para acompanhar o estudo.')) return;
+  }
+  const nome = prompt(tipo === 'base' ? 'Nome da base:' : 'Nome da revisão:', (tipo === 'base' ? 'Base ' : 'Revisão ') + hoje);
+  if (nome === null) return;
+  const r = vbCalc(VB.ed);
+  ops.push({ op: 'foto', estudo_id: VB.sel, tipo, nome: nome.trim() || (tipo === 'base' ? 'Base' : 'Revisão'), cub: rxNum(VB.ed.cub), premissas: VB.ed,
+    resultado: { vgv: r.vgv, custo: r.custo, lucro: r.lucro, margem: r.margem } });
+  if (await vbEnviar(ops, tipo === 'base' ? 'Base gerada' : 'Revisão salva')) { VB.dirty = false; vbAbrir(VB.sel, true); }
+}
+async function vbRenomear(id) { const v = RX.viabV.find(x => x.id === id); if (!v) return; const n = prompt('Novo nome:', v.nome); if (!n) return;
+  if (await vbEnviar([{ op: 'renomear', id, nome: n.trim() }], 'Renomeado')) vbRenderDet(); }
+async function vbDelVersao(id) { const v = RX.viabV.find(x => x.id === id); if (!v) return;
+  if (!confirm(`Excluir a versão "${v.nome}"${v.tipo === 'base' ? ' (é a base atual!)' : ''}? Não dá para desfazer.`)) return;
+  if (await vbEnviar([{ op: 'delVersao', id }], 'Versão excluída')) { if (VB.cmp === id) VB.cmp = ''; vbRenderDet(); vbRenderLista(); } }
+async function vbExcluir() {
+  const e = RX.viab.find(x => x.id === VB.sel); if (!e) return;
+  if (e.novo) { RX.viab = RX.viab.filter(x => x.id !== e.id); VB.sel = null; VB.dirty = false; vbRender(); return; }
+  if (!confirm(`Excluir o estudo "${e.nome}" e todas as versões dele? Não dá para desfazer.`)) return;
+  if (await vbEnviar([{ op: 'delEstudo', id: e.id }], 'Estudo excluído')) { VB.sel = null; VB.dirty = false; vbRender(); }
+}
+
+// ── Raio-X → DRE, BP e viabilidade: resumo dos estudos ligados a empreendimentos ──
+function rxRenderDre() {
+  const el = document.getElementById('rx-dre-viab'); if (!el) return;
+  if (!RX.viab) { if (RX.demo) vbDemo(); else { RX.viab = []; RX.viabV = []; } }
+  const pc = x => (x * 100).toFixed(1).replace('.', ',') + '%';
+  const ligados = RX.viab.filter(e => e.empreendimento);
+  const lin = ligados.map(e => { const a = vbAtual(e.id), b = vbBase(e.id); const ra = a ? vbCalc(a.premissas) : null, rb = b ? vbCalc(b.premissas) : null;
+    const f = b && a ? vbFator(b, rxNum(a.premissas.cub)) : 1;
+    return `<tr><td><b>${rxEsc(e.empreendimento)}</b><br><span style="font-size:10px;color:var(--t3)">${rxEsc(e.nome)}</span></td>
+      <td class="r">${rb ? rxFmt(rb.vgv * f) : '—'}</td><td class="r">${ra ? rxFmt(ra.vgv) : '—'}</td><td class="r">${rb ? rxFmt(rb.lucro * f) : '—'}</td><td class="r">${ra ? rxFmt(ra.lucro) : '—'}</td>
+      <td class="r">${rb ? pc(rb.margem) : '—'}</td><td class="r">${ra ? pc(ra.margem) : '—'}</td>
+      <td><button class="mf" style="font-size:10px" onclick="switchTab('viab');vbAbrir('${rxEsc(e.id)}')">abrir</button></td></tr>`; }).join('');
+  const sem = Object.keys(RX.emps || {}).filter(n => !ligados.some(e => e.empreendimento === n));
+  el.innerHTML = `<h4>Viabilidade: base x atual por empreendimento</h4><div class="sub">Base corrigida pelo CUB até o CUB da versão atual. Edite e gere bases na aba <a href="#" onclick="switchTab('viab');return false" style="color:var(--gold)">Viabilidades</a>.</div>
+    <div class="tw"><table class="vb-res"><thead><tr><th>Empreendimento</th><th class="r">VGV base</th><th class="r">VGV atual</th><th class="r">Lucro base</th><th class="r">Lucro atual</th><th class="r">Margem base</th><th class="r">Margem atual</th><th></th></tr></thead>
+    <tbody>${lin || '<tr><td colspan="8" style="color:var(--t3)">Nenhum estudo ligado a empreendimento ainda.</td></tr>'}</tbody></table></div>
+    ${sem.length ? `<div style="font-size:11px;color:var(--t3);margin-top:8px">Sem viabilidade cadastrada: ${sem.map(rxEsc).join(', ')}. Crie o estudo na aba Viabilidades e escolha o empreendimento.</div>` : ''}`;
+}
+
 </script>
 
 <!-- LOADING OVERLAY -->

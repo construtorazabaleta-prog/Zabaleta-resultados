@@ -51,7 +51,14 @@ const ABA = {
   atend: 'atendimentos',
   distratos: 'distratos',
   fluxo: 'fluxo_lancamentos',
+  viab: 'viabilidades',
+  viabV: 'viab_versoes',
 };
+// Viabilidades: um estudo (terreno/empreendimento) por linha em 'viabilidades'; as versões ficam em 'viab_versoes'.
+// tipo da versão: 'atual' (a que se edita, uma por estudo), 'base' (congelada, a referência de acompanhamento),
+// 'base_antiga' (base substituída) e 'revisao' (foto tirada para acompanhar). premissas/resultado em JSON.
+const VIAB_COLS = ['id', 'nome', 'empreendimento', 'endereco', 'cidade', 'lat', 'lng', 'status', 'obs', 'criado_em', 'quem', 'atualizado_em'];
+const VIABV_COLS = ['id', 'estudo_id', 'nome', 'tipo', 'data', 'cub', 'premissas', 'resultado', 'quem', 'criado_em', 'atualizado_em'];
 // Fluxo de caixa planejado: saídas previstas lançadas mês a mês e empréstimos (separados das receitas).
 // tipo: 'saida' | 'emprestimo_entrada' (dinheiro do banco que entra) | 'emprestimo_pagamento' (parcela que sai: amortização + juros)
 const FLUXO_COLS = ['id', 'mes', 'tipo', 'empreendimento', 'categoria', 'descricao', 'valor', 'grupo', 'criado_em', 'quem', 'atualizado_em'];
@@ -448,7 +455,8 @@ function montarDados_() {
   };
   return { ok: true, atualizadoEm: getMeta_('atualizado_em'), cols: COLS, parcelas, cub,
     unidades: tab(ABA.unidades), histUnidades: tab(ABA.histUnid),
-    empreendimentos: tab(ABA.emps), parcManuais: tab(ABA.parcM), vmdMensal: tab(ABA.vmd), indices: tab('indices_mensais'), atendimentos: tab(ABA.atend), distratos: tab(ABA.distratos), fluxo: tab(ABA.fluxo) };
+    empreendimentos: tab(ABA.emps), parcManuais: tab(ABA.parcM), vmdMensal: tab(ABA.vmd), indices: tab('indices_mensais'), atendimentos: tab(ABA.atend), distratos: tab(ABA.distratos), fluxo: tab(ABA.fluxo),
+    viab: tab(ABA.viab), viabV: tab(ABA.viabV) };
 }
 
 function json_(o) {
@@ -659,6 +667,7 @@ function doPost(e) {
     if (req.acao === 'unidades') return json_(editarUnidades_(req.itens || [], quem));
     if (req.acao === 'parcelas') return json_(editarParcelas_(req.ops || [], quem));
     if (req.acao === 'fluxo') return json_(editarFluxo_(req.ops || [], quem));
+    if (req.acao === 'viab') return json_(editarViab_(req.ops || [], quem));
     if (req.acao === 'empreendimento') return json_(editarEmpreendimento_(req.empreendimento, req.campos || {}, quem));
     if (req.acao === 'vmd') return json_(lancarVmd_(req.itens || [], quem));
     if (req.acao === 'atendimentos') return json_(editarAtendimentos_(req.ops || [], quem));
@@ -867,6 +876,80 @@ function editarFluxo_(ops, quem) {
   gravar_(t);
   log_(`fluxo planejado: ${n} lançamento(s) alterado(s) por ${quem}`);
   return { ok: true, n, ids, fluxo: t.dados.map(r => Object.fromEntries(t.cab.map((c, i) => [c, typeof r[i] === 'string' ? r[i].replace(/^'/, '') : r[i]]))) };
+}
+
+/** Viabilidades: estudos e versões. ops:
+ *  {op:'estudo', id (ou 'tmp…' para criar), campos:{nome, empreendimento, endereco, cidade, lat, lng, status, obs}}
+ *  {op:'delEstudo', id}  ·  {op:'atual', estudo_id, premissas, resultado, cub}  (grava a versão de trabalho)
+ *  {op:'foto', estudo_id, tipo:'base'|'revisao', nome, premissas, resultado, cub}  (congela; nova base vira a única 'base')
+ *  {op:'renomear', id, nome}  ·  {op:'delVersao', id}  (a versão 'atual' não se apaga) */
+function editarViab_(ops, quem) {
+  const te = tabela_(ABA.viab, VIAB_COLS), tv = tabela_(ABA.viabV, VIABV_COLS);
+  const agora = new Date().toISOString(), hoje = iso_(new Date()); const mapa = {}; let n = 0, k = 0;
+  const novoId = p => p + Date.now().toString(36) + (k++).toString(36);
+  const resolve = id => mapa[id] || id;
+  const json = v => { const s = JSON.stringify(v || {}); if (s.length > 45000) throw new Error('Viabilidade grande demais para gravar.'); return s; };
+  const CAMPOS = ['nome', 'empreendimento', 'endereco', 'cidade', 'lat', 'lng', 'status', 'obs'];
+  ops.forEach(o => {
+    if (o.op === 'estudo') {
+      let r = te.dados.find(x => String(x[te.ix.id]) === String(o.id));
+      if (!r) { r = te.cab.map(() => ''); const id = novoId('V'); r[te.ix.id] = id; r[te.ix.criado_em] = agora; te.dados.push(r); if (o.id) mapa[o.id] = id; }
+      CAMPOS.forEach(c => { if (o.campos && c in o.campos) r[te.ix[c]] = ['lat', 'lng'].includes(c) ? (o.campos[c] === '' || o.campos[c] === null ? '' : Number(o.campos[c])) : String(o.campos[c] ?? '').slice(0, 500); });
+      r[te.ix.quem] = quem; r[te.ix.atualizado_em] = agora; n++;
+    } else if (o.op === 'delEstudo') {
+      te.dados = te.dados.filter(x => String(x[te.ix.id]) !== String(o.id));
+      tv.dados = tv.dados.filter(x => String(x[tv.ix.estudo_id]) !== String(o.id)); n++;
+    } else if (o.op === 'atual' || o.op === 'foto') {
+      const eid = resolve(o.estudo_id);
+      if (!te.dados.some(x => String(x[te.ix.id]) === String(eid))) throw new Error('Estudo não encontrado.');
+      let r;
+      if (o.op === 'atual') r = tv.dados.find(x => String(x[tv.ix.estudo_id]) === String(eid) && x[tv.ix.tipo] === 'atual');
+      else {
+        if (!['base', 'revisao'].includes(o.tipo)) return;
+        if (o.tipo === 'base') tv.dados.forEach(x => { if (String(x[tv.ix.estudo_id]) === String(eid) && x[tv.ix.tipo] === 'base') x[tv.ix.tipo] = 'base_antiga'; });
+      }
+      if (!r) { r = tv.cab.map(() => ''); r[tv.ix.id] = novoId('W'); r[tv.ix.estudo_id] = eid; r[tv.ix.criado_em] = agora; tv.dados.push(r); }
+      r[tv.ix.tipo] = o.op === 'atual' ? 'atual' : o.tipo;
+      r[tv.ix.nome] = String(o.nome || (o.op === 'atual' ? 'Atual' : o.tipo === 'base' ? 'Base' : 'Revisão')).slice(0, 120);
+      r[tv.ix.data] = "'" + String(o.data || hoje).slice(0, 10); r[tv.ix.cub] = num_(o.cub);
+      r[tv.ix.premissas] = json(o.premissas); r[tv.ix.resultado] = json(o.resultado);
+      r[tv.ix.quem] = quem; r[tv.ix.atualizado_em] = agora; n++;
+      const re = te.dados.find(x => String(x[te.ix.id]) === String(eid)); re[te.ix.atualizado_em] = agora;
+    } else if (o.op === 'renomear') {
+      const r = tv.dados.find(x => String(x[tv.ix.id]) === String(o.id)); if (!r) return;
+      r[tv.ix.nome] = String(o.nome || '').slice(0, 120); r[tv.ix.atualizado_em] = agora; n++;
+    } else if (o.op === 'delVersao') {
+      const antes = tv.dados.length;
+      tv.dados = tv.dados.filter(x => String(x[tv.ix.id]) !== String(o.id) || x[tv.ix.tipo] === 'atual'); n += antes - tv.dados.length;
+    }
+  });
+  gravar_(te); gravar_(tv);
+  log_(`viabilidades: ${n} alteração(ões) por ${quem}`);
+  const tab = t => ({ cols: t.cab, rows: t.dados.map(r => r.map(v => typeof v === 'string' ? v.replace(/^'/, '') : v)) });
+  return { ok: true, n, mapa, viab: tab(te), viabV: tab(tv) };
+}
+
+/** Cadastra o estudo do Dom Joaquim 1399 (planilha "Possibilidades de Projetos Dom Joaquim 1399 - VF - 3D - 16 pvtos", aba 15-04-2026),
+ *  com a versão atual e uma revisão "Planilha 15/04/2026" com os números originais. Não duplica. */
+function cadastrarViabDomJoaquim() {
+  const te = tabela_(ABA.viab, VIAB_COLS);
+  if (te.dados.some(r => /dom joaquim/i.test(String(r[te.ix.nome])))) { log_('Dom Joaquim já está cadastrado.'); return; }
+  const p = { area_total: 18969.08, cub: 3269.93, cub_ind_venda: 1.9, area_apto: 10233.09, area_loja: 0, preco_apto: 13400, preco_loja: 13400,
+    unidades: 72, pavimentos: 16,
+    extras: [{ desc: 'Vagas simples cobertas extras', qtd: 1, valor: 60000 }, { desc: 'Vagas simples descobertas extras', qtd: 6, valor: 30000 },
+      { desc: 'Vagas duplas cobertas extras', qtd: 6, valor: 80000 }, { desc: 'Vagas duplas descobertas extras', qtd: 4, valor: 50000 },
+      { desc: 'Garagem privativa', qtd: 2, valor: 150000 }],
+    desconto_pct: 7.5, corretagem_pct: 6, custo_m2: 3100, custo_obs: 'Tower (R$ 62 mi / 23.000 m²) + 15%',
+    impostos_pct: 4, impostos_deducao: 4200000, desp_fixa_meses: 36, desp_fixa_mensal: 150000, marketing_pct: 2.6,
+    terreno: 8000000, potencial_qtd: 100, potencial_valor: 5736.08, outros: [] };
+  const ops = [
+    { op: 'estudo', id: 'tmp1', campos: { nome: 'Dom Joaquim 1399', endereco: 'Rua Dom Joaquim, 1399', cidade: 'Pelotas - RS', status: 'estudo',
+      obs: 'VF compactos - 16 pavimentos - 72 aptos' } },
+    { op: 'foto', estudo_id: 'tmp1', tipo: 'revisao', nome: 'Planilha 15/04/2026', data: '2026-04-15', cub: p.cub, premissas: p, resultado: {} },
+    { op: 'atual', estudo_id: 'tmp1', data: '2026-04-15', cub: p.cub, premissas: p, resultado: {} },
+  ];
+  const r = editarViab_(ops, 'planilha Dom Joaquim 1399 (15/04/2026)');
+  log_('Dom Joaquim cadastrado: ' + r.mapa.tmp1);
 }
 
 /** Zabaleta Milano: vendas do lançamento (planilha "Milano com resumo mensal", dez/2026).
