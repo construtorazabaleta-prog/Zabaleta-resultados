@@ -825,6 +825,20 @@ function diagnosticoParcelas() {
   Logger.log('ids repetidos: ' + (Object.keys(cont).filter(k => cont[k] > 1).join(', ') || 'nenhum'));
 }
 
+/** Tower: todas as parcelas de chaves (TC "CH" do Sienge) em aberto passam a vencer em março/2029 (mantém o dia; com histórico). */
+function moverChavesTowerMar2029() {
+  const t = tabela_(ABA.parcM, PARC_COLS); const ops = [];
+  t.dados.forEach(r => {
+    const uid = String(r[t.ix.uid]); if (uid.indexOf('M-ZT-') !== 0 || r[t.ix.recebido_em]) return;
+    if (!/^Sienge CH /.test(String(r[t.ix.obs]))) return;
+    const v = iso_(r[t.ix.vencimento]); const dia = Math.min(31, Number(v.slice(8, 10)) || 1);
+    const novo = '2029-03-' + String(dia).padStart(2, '0');
+    if (v !== novo) ops.push({ op: 'upd', id: String(r[t.ix.id]), campos: { vencimento: novo } });
+  });
+  if (ops.length) editarParcelas_(ops, 'chaves do Tower em mar/2029 (pedido do Christian)');
+  const msg = `Tower: ${ops.length} parcela(s) de chaves movida(s) para março/2029.`; Logger.log(msg); log_(msg); return msg;
+}
+
 /** Lançamentos do fluxo planejado. ops: [{op:'add', mes, tipo, empreendimento, categoria, descricao, valor, grupo}
  *  | {op:'upd', id, campos} | {op:'del', id} | {op:'delGrupo', grupo}] (grupo = um empréstimo e as parcelas dele). */
 function editarFluxo_(ops, quem) {
