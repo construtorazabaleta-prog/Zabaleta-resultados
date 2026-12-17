@@ -50,7 +50,11 @@ const ABA = {
   vmd: 'vmd_mensal',
   atend: 'atendimentos',
   distratos: 'distratos',
+  fluxo: 'fluxo_lancamentos',
 };
+// Fluxo de caixa planejado: saídas previstas lançadas mês a mês e empréstimos (separados das receitas).
+// tipo: 'saida' | 'emprestimo_entrada' (dinheiro do banco que entra) | 'emprestimo_pagamento' (parcela que sai: amortização + juros)
+const FLUXO_COLS = ['id', 'mes', 'tipo', 'empreendimento', 'categoria', 'descricao', 'valor', 'grupo', 'criado_em', 'quem', 'atualizado_em'];
 
 const COLS = ['tipo', 'status', 'data', 'vencimento', 'valor', 'juros', 'multa', 'desconto',
   'empresa', 'obra', 'contraparte', 'documento', 'titulo', 'parcela', 'categoria'];
@@ -443,7 +447,7 @@ function montarDados_() {
   };
   return { ok: true, atualizadoEm: getMeta_('atualizado_em'), cols: COLS, parcelas, cub,
     unidades: tab(ABA.unidades), histUnidades: tab(ABA.histUnid),
-    empreendimentos: tab(ABA.emps), parcManuais: tab(ABA.parcM), vmdMensal: tab(ABA.vmd), indices: tab('indices_mensais'), atendimentos: tab(ABA.atend), distratos: tab(ABA.distratos) };
+    empreendimentos: tab(ABA.emps), parcManuais: tab(ABA.parcM), vmdMensal: tab(ABA.vmd), indices: tab('indices_mensais'), atendimentos: tab(ABA.atend), distratos: tab(ABA.distratos), fluxo: tab(ABA.fluxo) };
 }
 
 function json_(o) {
@@ -653,6 +657,7 @@ function doPost(e) {
   try {
     if (req.acao === 'unidades') return json_(editarUnidades_(req.itens || [], quem));
     if (req.acao === 'parcelas') return json_(editarParcelas_(req.ops || [], quem));
+    if (req.acao === 'fluxo') return json_(editarFluxo_(req.ops || [], quem));
     if (req.acao === 'empreendimento') return json_(editarEmpreendimento_(req.empreendimento, req.campos || {}, quem));
     if (req.acao === 'vmd') return json_(lancarVmd_(req.itens || [], quem));
     if (req.acao === 'atendimentos') return json_(editarAtendimentos_(req.ops || [], quem));
@@ -818,6 +823,35 @@ function diagnosticoParcelas() {
   });
   const cont = {}; t.dados.forEach(r => { const k = String(r[t.ix.id]); cont[k] = (cont[k] || 0) + 1; });
   Logger.log('ids repetidos: ' + (Object.keys(cont).filter(k => cont[k] > 1).join(', ') || 'nenhum'));
+}
+
+/** Lançamentos do fluxo planejado. ops: [{op:'add', mes, tipo, empreendimento, categoria, descricao, valor, grupo}
+ *  | {op:'upd', id, campos} | {op:'del', id} | {op:'delGrupo', grupo}] (grupo = um empréstimo e as parcelas dele). */
+function editarFluxo_(ops, quem) {
+  const t = tabela_(ABA.fluxo, FLUXO_COLS); const agora = new Date().toISOString(); const tipos = ['saida', 'emprestimo_entrada', 'emprestimo_pagamento'];
+  let n = 0; const ids = [];
+  ops.forEach((o, k) => {
+    if (o.op === 'add') {
+      if (!/^\d{4}-\d{2}$/.test(String(o.mes || '')) || !tipos.includes(o.tipo)) return;
+      const r = t.cab.map(() => ''); const id = 'F' + Date.now().toString(36) + k.toString(36);
+      r[t.ix.id] = id; r[t.ix.mes] = "'" + o.mes; r[t.ix.tipo] = o.tipo; r[t.ix.empreendimento] = String(o.empreendimento || '');
+      r[t.ix.categoria] = String(o.categoria || ''); r[t.ix.descricao] = String(o.descricao || '').slice(0, 200); r[t.ix.valor] = num_(o.valor);
+      r[t.ix.grupo] = String(o.grupo || ''); r[t.ix.criado_em] = agora; r[t.ix.quem] = quem; r[t.ix.atualizado_em] = agora;
+      t.dados.push(r); ids.push(id); n++;
+    } else if (o.op === 'upd') {
+      const r = t.dados.find(x => String(x[t.ix.id]) === String(o.id)); if (!r) return;
+      Object.keys(o.campos || {}).forEach(c => { if (!['mes', 'tipo', 'empreendimento', 'categoria', 'descricao', 'valor'].includes(c)) return;
+        r[t.ix[c]] = c === 'valor' ? num_(o.campos[c]) : c === 'mes' ? "'" + o.campos[c] : o.campos[c]; });
+      r[t.ix.quem] = quem; r[t.ix.atualizado_em] = agora; n++;
+    } else if (o.op === 'del' || o.op === 'delGrupo') {
+      const antes = t.dados.length;
+      t.dados = t.dados.filter(x => o.op === 'del' ? String(x[t.ix.id]) !== String(o.id) : String(x[t.ix.grupo]) !== String(o.grupo));
+      n += antes - t.dados.length;
+    }
+  });
+  gravar_(t);
+  log_(`fluxo planejado: ${n} lançamento(s) alterado(s) por ${quem}`);
+  return { ok: true, n, ids, fluxo: t.dados.map(r => Object.fromEntries(t.cab.map((c, i) => [c, typeof r[i] === 'string' ? r[i].replace(/^'/, '') : r[i]]))) };
 }
 
 /** Zabaleta Milano: vendas do lançamento (planilha "Milano com resumo mensal", dez/2026).

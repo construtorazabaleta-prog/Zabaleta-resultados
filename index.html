@@ -1687,14 +1687,20 @@ td.c{text-align:center}
     <div class="card no-click"><div class="klbl" id="rx-f-sr-l">Saídas · 12m realizadas</div><div class="kval dn" id="rx-f-sr">—</div></div>
     <div class="card no-click"><div class="klbl" id="rx-f-ep-l">Entradas · 12m previstas</div><div class="kval" id="rx-f-ep">—</div></div>
     <div class="card no-click"><div class="klbl" id="rx-f-sp-l">Saídas · 12m previstas</div><div class="kval" id="rx-f-sp">—</div></div>
-    <div class="card red no-click"><div class="klbl">Menor saldo acumulado previsto</div><div class="kval" id="rx-f-min">—</div><div class="ksub" id="rx-f-min-s"></div></div>
+    <div class="card red no-click"><div class="klbl">Menor saldo previsto · sem empréstimos</div><div class="kval" id="rx-f-min">—</div><div class="ksub" id="rx-f-min-s"></div></div>
+    <div class="card no-click" style="border-top-color:#3b7fe0"><div class="klbl">Empréstimos no período</div><div class="kval" id="rx-f-emp">—</div><div class="ksub" id="rx-f-emp-s" style="line-height:1.55"></div></div>
+    <div class="card gold" style="cursor:pointer" onclick="rxFluxoDetalhe('VENC','R')" title="Parcelas de clientes vencidas e não pagas: ficam fora do fluxo (não dá para contar com elas). Clique para ver quais são."><div class="klbl">Vencidas a receber · potencial</div><div class="kval" id="rx-f-venc">—</div><div class="ksub" id="rx-f-venc-s">fora do fluxo · clique para ver</div></div>
   </div>
   <div class="rx-emps" id="rx-f-emps"></div>
   <div class="rx-emps" id="rx-f-per" style="margin-top:-4px"></div>
   <div class="rx-box"><h4>Fluxo de caixa mensal</h4><div class="sub" id="rx-f-sub">12 meses realizados + 12 meses previstos · previsto = parcelas em aberto por vencimento (vencidas entram no mês atual) · clique numa barra para ver de onde vem o valor</div>
     <div style="position:relative;height:300px"><canvas id="rx-c-fluxo"></canvas></div></div>
-  <div class="rx-box"><h4>Tabela do fluxo</h4><div class="sub">Acumulado = geração de caixa a partir do primeiro mês exibido (o saldo bancário entra quando ligarmos as contas)</div>
-    <div class="tw"><table><thead><tr><th>Mês</th><th></th><th style="text-align:right">Entradas</th><th style="text-align:right">Saídas</th><th style="text-align:right">Líquido</th><th style="text-align:right">Acumulado</th><th style="text-align:right">CUB do mês</th></tr></thead><tbody id="rx-t-fluxo"></tbody></table></div></div>
+  <div class="rx-box"><h4>Tabela do fluxo</h4><div class="sub">Acumulado = geração de caixa a partir do primeiro mês exibido (o saldo bancário entra quando ligarmos as contas) · empréstimos ficam numa coluna própria, fora das entradas de clientes</div>
+    <div class="tw"><table><thead><tr><th>Mês</th><th></th><th style="text-align:right">Entradas de clientes</th><th style="text-align:right">Saídas</th><th style="text-align:right">Resultado operacional</th><th style="text-align:right">Acum. sem empréstimos</th><th style="text-align:right;color:#3b7fe0">Empréstimos (líq.)</th><th style="text-align:right">Acum. com empréstimos</th><th style="text-align:right">CUB do mês</th></tr></thead><tbody id="rx-t-fluxo"></tbody></table></div></div>
+  <div class="rx-box"><h4>Planejamento · saídas previstas mês a mês</h4><div class="sub" id="rx-fp-sub">Somam-se às contas a pagar do Sienge. Lançadas para o empreendimento escolhido nos botões acima (em "Todos", ficam como gerais).</div>
+    <div id="rx-fp-grade"></div></div>
+  <div class="rx-box"><h4>Empréstimos e financiamentos</h4><div class="sub">Entram numa linha própria (nunca como receita). O cronograma de pagamento é gerado e entra como saída de empréstimo.</div>
+    <div id="rx-fp-emp"></div></div>
 </div>
 
 <!-- UNIDADES -->
@@ -5282,6 +5288,7 @@ async function rxLoad() {
       rxIngest(j.cols, j.parcelas, j.cub);
       rxIngestIndices(j.indices);
       rxIngestUnid(j.unidades, j.histUnidades, j.empreendimentos, j.parcManuais, j.vmdMensal, j.atendimentos, j.distratos);
+      rxIngestFluxo(j.fluxo);
       RX.demo = false; RX.atualizadoEm = j.atualizadoEm || ''; RX.usuario = j.usuario;
       rxRenderConta(); rxPrepFiltros(); rxRender();
       return;
@@ -5468,6 +5475,103 @@ function rxPopup(html) {
   document.getElementById('rx-u-ficha').innerHTML = `<div style="display:flex;justify-content:flex-end;margin-bottom:-6px"><button class="mf" onclick="rxModalFechar()">✕ Fechar</button></div>` + html;
   rxModalAbrir(0);
 }
+const RX_FLUXO_CATS = ['Obra', 'Administrativo', 'Comercial / comissões', 'Impostos', 'Outras'];
+function rxIngestFluxo(t) {
+  const rows = t && t.cols ? t.rows.map(r => Object.fromEntries(t.cols.map((c, i) => [c, r[i] ?? '']))) : [];
+  RX.fluxoM = rows.map(x => Object.assign(x, { mes: String(x.mes || '').replace(/^'/, '').slice(0, 7), valor: rxNum(x.valor) }));
+}
+/** Lançamentos planejados que valem para o recorte atual (empreendimento escolhido, ou todos). */
+function rxFluxoMVisiveis() { return (RX.fluxoM || []).filter(x => !RX.fluxoObra || x.empreendimento === RX.fluxoObra); }
+async function rxSalvarFluxo(ops, msg) {
+  if (!ops.length) { rxToast('Nada mudou.'); return; }
+  rxToast(`Salvando ${ops.length} lançamento(s)…`, 20000);
+  try {
+    const j = await rxPost({ acao: 'fluxo', ops });
+    if (j && j.fluxo) RX.fluxoM = j.fluxo.map(x => Object.assign(x, { mes: String(x.mes || '').slice(0, 7), valor: rxNum(x.valor) }));
+    else { // modo demonstração: aplica local
+      RX.fluxoM = RX.fluxoM || []; let k = 0;
+      ops.forEach(o => { if (o.op === 'add') RX.fluxoM.push(Object.assign({ id: 'L' + Date.now().toString(36) + (k++) }, o));
+        else if (o.op === 'del') RX.fluxoM = RX.fluxoM.filter(x => x.id !== o.id);
+        else if (o.op === 'delGrupo') RX.fluxoM = RX.fluxoM.filter(x => x.grupo !== o.grupo); });
+    }
+    rxToast((msg || 'Salvo') + (RX.demo ? ' (sem login, não grava)' : '')); rxRenderFluxo();
+  } catch (e) { rxToast('⚠ ' + e.message, 6000); }
+}
+/** Grade de saídas previstas: meses (do mês atual até o fim do período) × categorias. */
+function rxFluxoGrade(mesesFut) {
+  const emp = RX.fluxoObra || '';
+  const cel = (m, c) => (RX.fluxoM || []).filter(x => x.tipo === 'saida' && x.mes === m && x.categoria === c && (x.empreendimento || '') === emp).reduce((a, x) => a + x.valor, 0);
+  document.getElementById('rx-fp-sub').innerHTML = `Somam-se às contas a pagar do Sienge. Lançando para: <b style="color:var(--t)">${emp ? rxEsc(emp) : 'Geral (sem empreendimento)'}</b> — troque nos botões de empreendimento acima.`;
+  const head = '<tr><th>Mês</th>' + RX_FLUXO_CATS.map((c, j) => `<th>${c}<br><button class="mf" style="font-size:10px;padding:1px 6px;margin-top:3px" onclick="rxFluxoRepetir(${j})" title="Copia o 1º valor preenchido desta coluna para os meses seguintes">↓ repetir</button></th>`).join('') + '<th style="text-align:right">Total</th></tr>';
+  const body = mesesFut.map(m => '<tr><td>' + rxMesLbl(m) + '</td>' + RX_FLUXO_CATS.map((c, j) => { const v = cel(m, c);
+    return `<td><input type="number" step="0.01" class="rx-in rx-fp-in" data-m="${m}" data-c="${j}" data-v="${v || ''}" value="${v || ''}" placeholder="0" oninput="this.closest('td').classList.toggle('mud', this.value !== this.dataset.v)"></td>`; }).join('')
+    + `<td class="r">${rxFmtFull(RX_FLUXO_CATS.reduce((a, c) => a + cel(m, c), 0))}</td></tr>`).join('');
+  document.getElementById('rx-fp-grade').innerHTML = `<div class="tw rx-grade" style="max-height:420px;overflow:auto"><table><thead>${head}</thead><tbody>${body}</tbody></table></div>
+    <div style="margin-top:8px;display:flex;gap:8px"><button class="mf active" onclick="rxFluxoSalvarGrade()">Salvar saídas</button><span style="font-size:11px;color:var(--t3);align-self:center">Valores em R$ do mês (nominais). Deixe em branco ou 0 para apagar.</span></div>`;
+}
+function rxFluxoRepetir(j) {
+  const ins = [...document.querySelectorAll(`.rx-fp-in[data-c="${j}"]`)]; const f = ins.find(i => i.value !== '' && Number(i.value)); if (!f) return;
+  let on = false; ins.forEach(i => { if (i === f) { on = true; return; } if (on) { i.value = f.value; i.closest('td').classList.toggle('mud', i.value !== i.dataset.v); } });
+}
+function rxFluxoSalvarGrade() {
+  const emp = RX.fluxoObra || '', ops = [];
+  document.querySelectorAll('.rx-fp-in').forEach(i => {
+    if (i.value === i.dataset.v) return;
+    const m = i.dataset.m, c = RX_FLUXO_CATS[+i.dataset.c];
+    (RX.fluxoM || []).filter(x => x.tipo === 'saida' && x.mes === m && x.categoria === c && (x.empreendimento || '') === emp).forEach(x => ops.push({ op: 'del', id: x.id }));
+    const v = Number(String(i.value).replace(',', '.')); if (v > 0) ops.push({ op: 'add', mes: m, tipo: 'saida', empreendimento: emp, categoria: c, descricao: 'planejado', valor: v });
+  });
+  rxSalvarFluxo(ops, 'Saídas previstas salvas');
+}
+/** Empréstimos: lista + formulário que gera o cronograma (liberação, carência com juros, amortização SAC ou Price). */
+function rxFluxoEmprestimos() {
+  const gr = {}; (RX.fluxoM || []).filter(x => x.tipo !== 'saida').forEach(x => { (gr[x.grupo || x.id] = gr[x.grupo || x.id] || []).push(x); });
+  const linhas = Object.entries(gr).map(([g, a]) => {
+    const ent = a.filter(x => x.tipo === 'emprestimo_entrada'), pg = a.filter(x => x.tipo === 'emprestimo_pagamento');
+    const ms = a.map(x => x.mes).sort();
+    return `<tr><td><b style="color:var(--t)">${rxEsc((a[0].descricao || '').split(' · ')[0] || 'Empréstimo')}</b><div style="font-size:11px;color:var(--t3)">${rxEsc(a[0].empreendimento || 'Geral')}</div></td>
+      <td class="r up">${rxFmtFull(ent.reduce((s, x) => s + x.valor, 0))}</td><td class="r dn">${rxFmtFull(pg.reduce((s, x) => s + x.valor, 0))}</td>
+      <td>${rxMesLbl(ms[0])} → ${rxMesLbl(ms[ms.length - 1])}</td><td><button class="mf" onclick="if(confirm('Excluir este empréstimo e todo o cronograma dele?')) rxSalvarFluxo([{op:'delGrupo', grupo:'${rxEsc(g)}'}], 'Empréstimo excluído')">✕ Excluir</button></td></tr>`;
+  }).join('');
+  const mh = rxIso(new Date()).slice(0, 7);
+  document.getElementById('rx-fp-emp').innerHTML = `<div class="tw"><table><thead><tr><th>Empréstimo</th><th style="text-align:right">Entra (captação)</th><th style="text-align:right">Sai (amort. + juros)</th><th>Período</th><th></th></tr></thead>
+    <tbody>${linhas || '<tr><td colspan="5" style="color:var(--t3)">Nenhum empréstimo lançado.</td></tr>'}</tbody></table></div>
+    <div style="margin-top:12px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:11px;color:var(--t2)">
+      <input class="rx-in" id="rx-fe-nome" placeholder="Banco / descrição" style="width:150px">
+      valor <input type="number" class="rx-in" id="rx-fe-valor" placeholder="R$" style="width:110px">
+      entra em <input type="month" class="rx-in" id="rx-fe-mes" value="${mh}">
+      liberado em <input type="number" min="1" class="rx-in" id="rx-fe-lib" value="1" style="width:50px"> mês(es)
+      juros <input type="number" step="0.01" class="rx-in" id="rx-fe-taxa" value="1" style="width:60px">% a.m.
+      carência <input type="number" min="0" class="rx-in" id="rx-fe-car" value="0" style="width:50px"> meses (paga só juros)
+      em <input type="number" min="1" class="rx-in" id="rx-fe-n" value="24" style="width:55px"> parcelas
+      <select class="rx-in" id="rx-fe-sis"><option value="SAC">SAC</option><option value="PRICE">Price</option></select>
+      <button class="mf active" onclick="rxFluxoNovoEmp()">+ Gerar empréstimo</button></div>
+    <div style="font-size:11px;color:var(--t3);margin-top:6px">Lança para: ${RX.fluxoObra ? rxEsc(RX.fluxoObra) : 'Geral'} (empreendimento escolhido acima).</div>`;
+}
+function rxFluxoNovoEmp() {
+  const g = id => document.getElementById(id).value;
+  const nome = g('rx-fe-nome').trim() || 'Empréstimo', V = Number(g('rx-fe-valor')), m0 = g('rx-fe-mes');
+  const lib = Math.max(1, parseInt(g('rx-fe-lib') || 1)), i = Number(g('rx-fe-taxa') || 0) / 100, car = Math.max(0, parseInt(g('rx-fe-car') || 0)), n = Math.max(1, parseInt(g('rx-fe-n') || 1)), sis = g('rx-fe-sis');
+  if (!(V > 0) || !/^\d{4}-\d{2}$/.test(m0)) { rxToast('Preencha valor e mês.'); return; }
+  const grupo = 'E' + Date.now().toString(36), emp = RX.fluxoObra || '', desc = `${nome} · ${sis} ${(i * 100).toFixed(2).replace('.', ',')}% a.m.`;
+  const ops = []; const r2 = x => Math.round(x * 100) / 100; let saldo = 0;
+  const add = (mes, tipo, valor, d) => { if (valor > 0.004) ops.push({ op: 'add', mes, tipo, empreendimento: emp, categoria: 'Empréstimo', descricao: desc + (d ? ' · ' + d : ''), valor: r2(valor), grupo }); };
+  // liberações (mês a mês) e juros sobre o saldo liberado até o fim da carência
+  const fimCar = Math.max(lib, car);   // meses a partir de m0 em que só se pagam juros
+  for (let k = 0; k < fimCar; k++) {
+    const mes = rxAddMes(m0, k);
+    if (k > 0) add(mes, 'emprestimo_pagamento', saldo * i, 'juros (carência)');
+    if (k < lib) { add(mes, 'emprestimo_entrada', V / lib, lib > 1 ? `liberação ${k + 1}/${lib}` : 'captação'); saldo += V / lib; }
+  }
+  const pmt = sis === 'PRICE' ? (i ? saldo * i / (1 - Math.pow(1 + i, -n)) : saldo / n) : 0, amort = saldo / n;
+  for (let k = 1; k <= n; k++) {
+    const mes = rxAddMes(m0, fimCar - 1 + k), j = saldo * i;
+    const a = sis === 'PRICE' ? pmt - j : amort; add(mes, 'emprestimo_pagamento', a + j, `parcela ${k}/${n}`); saldo -= a;
+  }
+  const tot = ops.filter(o => o.tipo === 'emprestimo_pagamento').reduce((s, o) => s + o.valor, 0);
+  if (!confirm(`Gerar "${nome}": entra ${rxFmtFull(V)} e sai ${rxFmtFull(tot)} em ${ops.length} lançamentos?`)) return;
+  rxSalvarFluxo(ops, 'Empréstimo lançado');
+}
 /** Período do fluxo: meses para trás (realizado) e para frente (previsto; 0 = até a última parcela em aberto). */
 function rxFluxoPer(k, v) { RX[k] = v; rxRenderFluxo(); }
 /** Empreendimento escolhido nos botões do fluxo de caixa ('' = todos). */
@@ -5481,10 +5585,10 @@ function rxUnidDaLinha(r) {
 }
 /** Popup com o que compõe a barra clicada: unidade, cliente, vencimento e valor de cada parcela (ou fornecedor, nas saídas). */
 function rxFluxoDetalhe(mes, tipo) {
-  const L = RX.fluxoLinhas || {}, arr = (L[mes] || []).filter(x => x.r.t === tipo).sort((a, b) => b.v - a.v);
+  const L = RX.fluxoLinhas || {}, arr = (mes === 'VENC' ? (RX.fluxoVencidas || []) : (L[mes] || []).filter(x => x.r.t === tipo)).slice().sort((a, b) => b.v - a.v);
   const tot = arr.reduce((s, x) => s + x.v, 0), ent = tipo === 'R';
   const hoje = rxIso(new Date());
-  const st = r => r.s === 'B' ? '<span class="tag tg">' + (ent ? 'recebida' : 'paga') + '</span>' : r.d < hoje ? '<span class="tag tr2">vencida</span>' : '<span class="tag tgray">a vencer</span>';
+  const st = r => r.doc === 'planejado' ? '<span class="tag tgray">planejado</span>' : r.s === 'B' ? '<span class="tag tg">' + (ent ? 'recebida' : 'paga') + '</span>' : r.d < hoje ? '<span class="tag tr2">vencida</span>' : '<span class="tag tgray">a vencer</span>';
   // agrupado por empreendimento
   const porObra = new Map(); arr.forEach(x => porObra.set(x.r.obra || '—', (porObra.get(x.r.obra || '—') || 0) + x.v));
   const linhas = arr.map(({ r, v }) => {
@@ -5492,8 +5596,9 @@ function rxFluxoDetalhe(mes, tipo) {
     return `<tr${u ? ` style="cursor:pointer" onclick="rxAbrirUnid('${rxEsc(u.uid)}')"` : ''}><td>${rxEsc(r.obra || '—')}</td>${ent ? `<td><b style="color:var(--t)">${u ? rxEsc(u.unidade) : '—'}</b></td>` : ''}<td>${rxEsc((u && u.cliente) || r.cp || '—')}</td>`
       + `<td>${rxDiaLbl(String(r.venc || r.d).slice(0, 10))}/${String(r.venc || r.d).slice(2, 4)}</td><td>${st(r)}</td><td style="color:var(--t3);font-size:11px">${rxEsc(r.indice ? rxIndiceRot(r.indice, r.juros) : (r.doc || r.cat || ''))}</td><td class="r">${rxFmtFull(v)}</td></tr>`;
   }).join('');
-  rxPopup(`<div class="drawer-title" style="margin-bottom:4px">${ent ? 'Entradas' : 'Saídas'} de ${rxMesLbl(mes)}${RX.fluxoObra ? ' · ' + rxEsc(RX.fluxoObra) : ''}</div>
-    <div style="font-size:12px;color:var(--t2);margin-bottom:10px"><b style="color:var(--t)">${rxFmtFull(tot)}</b> em ${arr.length} parcela(s)${mes === rxIso(new Date()).slice(0, 7) && ent ? ' · inclui as vencidas em aberto, que entram no mês atual' : ''}</div>
+  const tit = mes === 'VENC' ? 'Vencidas a receber (potencial, fora do fluxo)' : `${ent ? 'Entradas de clientes' : tipo === 'E' ? 'Empréstimos' : 'Saídas'} de ${rxMesLbl(mes)}`;
+  rxPopup(`<div class="drawer-title" style="margin-bottom:4px">${tit}${RX.fluxoObra ? ' · ' + rxEsc(RX.fluxoObra) : ''}</div>
+    <div style="font-size:12px;color:var(--t2);margin-bottom:10px"><b style="color:var(--t)">${rxFmtFull(tot)}</b> em ${arr.length} lançamento(s)${mes === 'VENC' ? ' · valores corrigidos até hoje, sem multa e juros de atraso' : ''}</div>
     ${porObra.size > 1 ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">${[...porObra].sort((a, b) => b[1] - a[1]).map(([o, v]) => `<span class="tag tgray" style="font-size:11px">${rxEsc(rxEmpCurto(o))}: <b>${rxFmt(v)}</b></span>`).join('')}</div>` : ''}
     <div class="tw" style="max-height:60vh;overflow-y:auto"><table><thead><tr><th>Empreend.</th>${ent ? '<th>Unidade</th>' : ''}<th>${ent ? 'Cliente' : 'Fornecedor'}</th><th>Venc.</th><th>Situação</th><th>${ent ? 'Índice' : 'Documento'}</th><th style="text-align:right">Valor</th></tr></thead>
     <tbody>${linhas || `<tr><td colspan="7" style="color:var(--t3)">Nada neste mês.</td></tr>`}</tbody></table></div>
@@ -5523,8 +5628,10 @@ function rxRenderFluxo() {
   const meses = Array.from({length: N}, (_, i) => rxAddMes(mesHoje, i - P));
   const idx = Object.fromEntries(meses.map((m, i) => [m, i]));
   const z = () => meses.map(() => 0);
-  const er = z(), sr = z(), ep = z(), sp = z();
+  const er = z(), sr = z(), ep = z(), sp = z(), em = z();
+  const vencidas = [];   // parcelas de clientes vencidas e não pagas: potencial, fora do fluxo
   rows.forEach(r => {
+    if (r.s !== 'B' && r.t === 'R' && r.d < hoje) { vencidas.push({ r, v: rxConv(r.vc ?? r.v, hoje) }); return; }
     if (r.s === 'B') {
       const i = idx[r.d.slice(0, 7)]; if (i === undefined || r.d > hoje) return;
       (r.t === 'R' ? er : sr)[i] += rxConv(r.v, r.d);
@@ -5537,10 +5644,23 @@ function rxRenderFluxo() {
       (linhasMes[m] = linhasMes[m] || []).push({ r, v: vAb });
     }
   });
-  RX.fluxoLinhas = linhasMes;
+  // planejado: saídas lançadas mês a mês e empréstimos (linha própria)
+  rxFluxoMVisiveis().forEach(x => {
+    const i = idx[x.mes]; if (i === undefined) return;
+    const real = x.mes < mesHoje;   // mês passado: entra no realizado
+    const r = { t: x.tipo === 'saida' ? 'P' : 'E', obra: x.empreendimento || 'Geral', cp: x.tipo === 'saida' ? `${x.categoria}${x.descricao && x.descricao !== 'planejado' ? ' · ' + x.descricao : ''}` : (x.descricao || 'Empréstimo'), d: x.mes + '-01', doc: 'planejado', s: '' };
+    if (x.tipo === 'saida') (real ? sr : sp)[i] += x.valor;
+    else { const v = x.tipo === 'emprestimo_entrada' ? x.valor : -x.valor; em[i] += v; r.ent = x.tipo === 'emprestimo_entrada'; }
+    (linhasMes[x.mes] = linhasMes[x.mes] || []).push({ r, v: x.tipo === 'emprestimo_pagamento' ? -x.valor : x.valor });
+  });
+  RX.fluxoLinhas = linhasMes; RX.fluxoVencidas = vencidas;
   const ent = meses.map((_, i) => er[i] + ep[i]), sai = meses.map((_, i) => sr[i] + sp[i]);
   const liq = meses.map((_, i) => ent[i] - sai[i]);
   let ac = 0; const acum = liq.map(x => ac += x);
+  let ac2 = 0; const acumE = liq.map((x, i) => ac2 += x + em[i]);
+  const vTot = vencidas.reduce((a, x) => a + x.v, 0);
+  document.getElementById('rx-f-venc').textContent = rxFmt(vTot);
+  document.getElementById('rx-f-venc-s').textContent = `${vencidas.length} parcela(s) · fora do fluxo · clique para ver`;
   const iAtual = P;
   const futuro = i => i >= iAtual;
 
@@ -5553,25 +5673,37 @@ function rxRenderFluxo() {
   document.getElementById('rx-f-ep-l').textContent = `Entradas · ${F}m previstas`; document.getElementById('rx-f-sp-l').textContent = `Saídas · ${F}m previstas`;
   document.getElementById('rx-f-sub').textContent = `${P} meses realizados + ${F} meses previstos · previsto = parcelas em aberto por vencimento (vencidas entram no mês atual) · clique numa barra para ver de onde vem o valor`;
   let iMin = iAtual; for (let i = iAtual; i < N; i++) if (acum[i] < acum[iMin]) iMin = i;
+  let iMinE = iAtual; for (let i = iAtual; i < N; i++) if (acumE[i] < acumE[iMinE]) iMinE = i;
   document.getElementById('rx-f-min').textContent = rxFmt(acum[iMin]);
-  document.getElementById('rx-f-min-s').textContent = 'em ' + rxMesLbl(meses[iMin]) + ' (geração acumulada)';
+  document.getElementById('rx-f-min-s').innerHTML = 'em ' + rxMesLbl(meses[iMin]) + ` · com empréstimos: <b style="color:${acumE[iMinE] < 0 ? 'var(--red,#d9534f)' : 'var(--green,#3fa66b)'}">${rxFmt(acumE[iMinE])}</b> em ${rxMesLbl(meses[iMinE])}`;
+  const capt = em.reduce((a, x) => a + Math.max(0, x), 0), pagE = (RX.fluxoM ? rxFluxoMVisiveis() : []).filter(x => x.tipo === 'emprestimo_pagamento' && idx[x.mes] !== undefined).reduce((a, x) => a + x.valor, 0);
+  const captE = (RX.fluxoM ? rxFluxoMVisiveis() : []).filter(x => x.tipo === 'emprestimo_entrada' && idx[x.mes] !== undefined).reduce((a, x) => a + x.valor, 0);
+  document.getElementById('rx-f-emp').textContent = rxFmt(captE - pagE);
+  document.getElementById('rx-f-emp-s').innerHTML = `entra ${rxFmt(captE)} · sai ${rxFmt(pagE)}<br><span style="color:var(--t3)">fora das entradas de clientes</span>`;
 
   const alpha = (cor, i) => futuro(i) ? cor + '80' : cor;
+  const temEmp = em.some(x => x);
   rxChart('rx-c-fluxo', { type: 'bar', data: { labels: meses.map(rxMesLbl), datasets: [
-    { type: 'line', label: 'Acumulado', data: acum, borderColor: '#C9943A', backgroundColor: '#C9943A', pointRadius: 2, tension: .25, yAxisID: 'y',
+    { type: 'line', label: 'Acumulado sem empréstimos', data: acum, borderColor: '#C9943A', backgroundColor: '#C9943A', pointRadius: 2, tension: .25, yAxisID: 'y',
       segment: { borderDash: c => futuro(c.p1DataIndex) ? [5, 4] : undefined } },
-    { label: 'Entradas', data: ent, backgroundColor: meses.map((_, i) => alpha('#4a8c4a', i)), borderRadius: 3 },
+    { type: 'line', label: 'Acumulado com empréstimos', data: acumE, borderColor: '#3b7fe0', backgroundColor: '#3b7fe0', pointRadius: 2, tension: .25, yAxisID: 'y', hidden: !temEmp,
+      segment: { borderDash: c => futuro(c.p1DataIndex) ? [5, 4] : undefined } },
+    { label: 'Entradas de clientes', data: ent, backgroundColor: meses.map((_, i) => alpha('#4a8c4a', i)), borderRadius: 3 },
     { label: 'Saídas', data: sai.map(x => -x), backgroundColor: meses.map((_, i) => alpha('#8B2E2E', i)), borderRadius: 3 },
+    { label: 'Empréstimos (líquido)', data: em, backgroundColor: meses.map((_, i) => alpha('#3b7fe0', i)), borderRadius: 3, hidden: !temEmp },
   ] }, options: rxChartOpts({ onClick: (ev, els) => { const e = els && els[0]; if (!e) return;
-      const ds = e.datasetIndex; if (ds === 0) return; rxFluxoDetalhe(meses[e.index], ds === 1 ? 'R' : 'P'); },
-    onHover: (ev, els) => { ev.native.target.style.cursor = els && els.length && els[0].datasetIndex > 0 ? 'pointer' : 'default'; } }) });
+      const ds = e.datasetIndex; if (ds < 2) return; rxFluxoDetalhe(meses[e.index], ds === 2 ? 'R' : ds === 3 ? 'P' : 'E'); },
+    onHover: (ev, els) => { ev.native.target.style.cursor = els && els.length && els[0].datasetIndex > 1 ? 'pointer' : 'default'; } }) });
 
   document.getElementById('rx-t-fluxo').innerHTML = meses.map((m, i) => {
     const tag = i < iAtual ? '<span class="tag tg">realizado</span>' : i === iAtual ? '<span class="tag ty">em curso</span>' : '<span class="tag tgray">previsto</span>';
     return `<tr${i === iAtual ? ' style="background:rgba(201,148,58,.06)"' : ''}><td>${rxMesLbl(m)}</td><td>${tag}</td><td class="r up" style="cursor:pointer" onclick="rxFluxoDetalhe('${m}','R')" title="Ver de onde vem">${rxFmtFull(ent[i])}</td><td class="r dn" style="cursor:pointer" onclick="rxFluxoDetalhe('${m}','P')" title="Ver de onde vem">${rxFmtFull(sai[i])}</td>`
-      + `<td class="r ${liq[i] < 0 ? 'dn' : 'up'}">${rxFmtFull(liq[i])}</td><td class="r">${rxFmtFull(acum[i])}</td>`
+      + `<td class="r ${liq[i] < 0 ? 'dn' : 'up'}">${rxFmtFull(liq[i])}</td><td class="r ${acum[i] < 0 ? 'dn' : ''}">${rxFmtFull(acum[i])}</td>`
+      + `<td class="r" style="color:#3b7fe0${em[i] ? ';cursor:pointer' : ''}"${em[i] ? ` onclick="rxFluxoDetalhe('${m}','E')"` : ''}>${em[i] ? rxFmtFull(em[i]) : '—'}</td><td class="r ${acumE[i] < 0 ? 'dn' : ''}">${rxFmtFull(acumE[i])}</td>`
       + `<td class="r" style="color:var(--t3)">${RX.cub[m] ? RX.cub[m].toLocaleString('pt-BR', {minimumFractionDigits: 2}) : '—'}</td></tr>`;
   }).join('');
+  rxFluxoGrade(meses.slice(iAtual));
+  rxFluxoEmprestimos();
 }
 
 
