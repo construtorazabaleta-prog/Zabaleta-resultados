@@ -414,6 +414,7 @@ function diagnostico() {
   sh.clear();
   sh.getRange(1, 1, out.length, 5).setValues(out);
   sh.setColumnWidth(4, 400); sh.setColumnWidth(5, 600);
+  out.slice(1).forEach(r => Logger.log(`${r[0]}: ${r[1]}${r[1] === 'OK' ? ' · ' + r[2] + ' registro(s)' : ' · ' + String(r[4]).slice(0, 200)}`));
   log_('Diagnóstico concluído.');
 }
 
