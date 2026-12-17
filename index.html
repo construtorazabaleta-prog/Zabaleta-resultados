@@ -1683,13 +1683,14 @@ td.c{text-align:center}
 <!-- FLUXO DE CAIXA -->
 <div id="rx-sec-fluxo" style="display:none">
   <div class="krow">
-    <div class="card no-click"><div class="klbl">Entradas · 12m realizadas</div><div class="kval up" id="rx-f-er">—</div></div>
-    <div class="card no-click"><div class="klbl">Saídas · 12m realizadas</div><div class="kval dn" id="rx-f-sr">—</div></div>
-    <div class="card no-click"><div class="klbl">Entradas · 12m previstas</div><div class="kval" id="rx-f-ep">—</div></div>
-    <div class="card no-click"><div class="klbl">Saídas · 12m previstas</div><div class="kval" id="rx-f-sp">—</div></div>
+    <div class="card no-click"><div class="klbl" id="rx-f-er-l">Entradas · 12m realizadas</div><div class="kval up" id="rx-f-er">—</div></div>
+    <div class="card no-click"><div class="klbl" id="rx-f-sr-l">Saídas · 12m realizadas</div><div class="kval dn" id="rx-f-sr">—</div></div>
+    <div class="card no-click"><div class="klbl" id="rx-f-ep-l">Entradas · 12m previstas</div><div class="kval" id="rx-f-ep">—</div></div>
+    <div class="card no-click"><div class="klbl" id="rx-f-sp-l">Saídas · 12m previstas</div><div class="kval" id="rx-f-sp">—</div></div>
     <div class="card red no-click"><div class="klbl">Menor saldo acumulado previsto</div><div class="kval" id="rx-f-min">—</div><div class="ksub" id="rx-f-min-s"></div></div>
   </div>
   <div class="rx-emps" id="rx-f-emps"></div>
+  <div class="rx-emps" id="rx-f-per" style="margin-top:-4px"></div>
   <div class="rx-box"><h4>Fluxo de caixa mensal</h4><div class="sub" id="rx-f-sub">12 meses realizados + 12 meses previstos · previsto = parcelas em aberto por vencimento (vencidas entram no mês atual) · clique numa barra para ver de onde vem o valor</div>
     <div style="position:relative;height:300px"><canvas id="rx-c-fluxo"></canvas></div></div>
   <div class="rx-box"><h4>Tabela do fluxo</h4><div class="sub">Acumulado = geração de caixa a partir do primeiro mês exibido (o saldo bancário entra quando ligarmos as contas)</div>
@@ -5467,6 +5468,8 @@ function rxPopup(html) {
   document.getElementById('rx-u-ficha').innerHTML = `<div style="display:flex;justify-content:flex-end;margin-bottom:-6px"><button class="mf" onclick="rxModalFechar()">✕ Fechar</button></div>` + html;
   rxModalAbrir(0);
 }
+/** Período do fluxo: meses para trás (realizado) e para frente (previsto; 0 = até a última parcela em aberto). */
+function rxFluxoPer(k, v) { RX[k] = v; rxRenderFluxo(); }
 /** Empreendimento escolhido nos botões do fluxo de caixa ('' = todos). */
 function rxFluxoObra(o) { RX.fluxoObra = o || ''; rxRenderFluxo(); }
 /** Unidade de uma linha do fluxo (parcela manual "M:uid" ou título do Sienge). */
@@ -5506,7 +5509,18 @@ function rxRenderFluxo() {
   const rows = rxFiltradas().filter(r => !RX.fluxoObra || r.obra === RX.fluxoObra);
   const linhasMes = {};
   const hoje = rxIso(new Date()), mesHoje = hoje.slice(0, 7), iniMesHoje = mesHoje + '-01';
-  const meses = Array.from({length: 24}, (_, i) => rxAddMes(mesHoje, i - 12));
+  const P = RX.fluxoPassado ?? 12; let F = RX.fluxoFuturo ?? 12;
+  if (!F) { // "tudo": até o mês da última parcela em aberto
+    const ult = rows.filter(r => r.s !== 'B' && r.d).reduce((a, r) => r.d.slice(0, 7) > a ? r.d.slice(0, 7) : a, mesHoje);
+    F = Math.max(12, (+ult.slice(0, 4) - +mesHoje.slice(0, 4)) * 12 + (+ult.slice(5, 7) - +mesHoje.slice(5, 7)) + 1);
+  }
+  const btn = (k, v, rot) => `<button class="mf${(RX[k] ?? 12) === v ? ' active' : ''}" onclick="rxFluxoPer('${k}', ${v})">${rot}</button>`;
+  document.getElementById('rx-f-per').innerHTML = '<span style="font-size:11px;color:var(--t3);align-self:center">Realizado:</span>'
+    + [6, 12, 24, 36].map(v => btn('fluxoPassado', v, v + 'm')).join('')
+    + '<span style="font-size:11px;color:var(--t3);align-self:center;margin-left:12px">Previsto:</span>'
+    + [12, 24, 36, 60].map(v => btn('fluxoFuturo', v, v + 'm')).join('') + btn('fluxoFuturo', 0, 'Tudo');
+  const N = P + F;
+  const meses = Array.from({length: N}, (_, i) => rxAddMes(mesHoje, i - P));
   const idx = Object.fromEntries(meses.map((m, i) => [m, i]));
   const z = () => meses.map(() => 0);
   const er = z(), sr = z(), ep = z(), sp = z();
@@ -5527,15 +5541,18 @@ function rxRenderFluxo() {
   const ent = meses.map((_, i) => er[i] + ep[i]), sai = meses.map((_, i) => sr[i] + sp[i]);
   const liq = meses.map((_, i) => ent[i] - sai[i]);
   let ac = 0; const acum = liq.map(x => ac += x);
-  const iAtual = 12;
+  const iAtual = P;
   const futuro = i => i >= iAtual;
 
   const sum = (a, de, ate) => a.slice(de, ate).reduce((s, x) => s + x, 0);
-  document.getElementById('rx-f-er').textContent = rxFmt(sum(er, 0, 12));
-  document.getElementById('rx-f-sr').textContent = rxFmt(sum(sr, 0, 12));
-  document.getElementById('rx-f-ep').textContent = rxFmt(sum(ep, 12, 24));
-  document.getElementById('rx-f-sp').textContent = rxFmt(sum(sp, 12, 24));
-  let iMin = iAtual; for (let i = iAtual; i < 24; i++) if (acum[i] < acum[iMin]) iMin = i;
+  document.getElementById('rx-f-er').textContent = rxFmt(sum(er, 0, P));
+  document.getElementById('rx-f-sr').textContent = rxFmt(sum(sr, 0, P));
+  document.getElementById('rx-f-ep').textContent = rxFmt(sum(ep, P, N));
+  document.getElementById('rx-f-sp').textContent = rxFmt(sum(sp, P, N));
+  document.getElementById('rx-f-er-l').textContent = `Entradas · ${P}m realizadas`; document.getElementById('rx-f-sr-l').textContent = `Saídas · ${P}m realizadas`;
+  document.getElementById('rx-f-ep-l').textContent = `Entradas · ${F}m previstas`; document.getElementById('rx-f-sp-l').textContent = `Saídas · ${F}m previstas`;
+  document.getElementById('rx-f-sub').textContent = `${P} meses realizados + ${F} meses previstos · previsto = parcelas em aberto por vencimento (vencidas entram no mês atual) · clique numa barra para ver de onde vem o valor`;
+  let iMin = iAtual; for (let i = iAtual; i < N; i++) if (acum[i] < acum[iMin]) iMin = i;
   document.getElementById('rx-f-min').textContent = rxFmt(acum[iMin]);
   document.getElementById('rx-f-min-s').textContent = 'em ' + rxMesLbl(meses[iMin]) + ' (geração acumulada)';
 
