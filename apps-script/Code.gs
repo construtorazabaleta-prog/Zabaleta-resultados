@@ -882,7 +882,7 @@ function editarFluxo_(ops, quem) {
  *  Só lê: não grava parcelas. Resultado no log e na aba 'conferencia_receber'. */
 function conferirReceberSienge() {
   const t0 = Date.now(), hoje = iso_(new Date());
-  const ini = new Date(2018, 0, 1), fim = new Date(2034, 11, 31); const MESES = 6;
+  const ini = new Date(2016, 0, 1), fim = new Date(2035, 11, 31); const MESES = Number(prop_('CONF_MESES', 60));   // poucas chamadas: a Bulk Data tem limite apertado
   const por = {}, exemplos = []; let nReg = 0, chaves = null, ate = '';
   for (let d = new Date(ini); d <= fim; d = new Date(d.getFullYear(), d.getMonth() + MESES, 1)) {
     if (Date.now() - t0 > 320000) { log_('conferência parou por tempo em ' + iso_(d)); break; }
