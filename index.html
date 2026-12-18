@@ -1690,6 +1690,7 @@ td.c{text-align:center}
     <div class="card no-click"><div class="klbl" id="rx-f-sp-l">Saídas · 12m previstas</div><div class="kval" id="rx-f-sp">—</div></div>
     <div class="card red no-click"><div class="klbl">Menor saldo previsto · sem empréstimos</div><div class="kval" id="rx-f-min">—</div><div class="ksub" id="rx-f-min-s"></div></div>
     <div class="card no-click" style="border-top-color:#3b7fe0"><div class="klbl">Empréstimos no período</div><div class="kval" id="rx-f-emp">—</div><div class="ksub" id="rx-f-emp-s" style="line-height:1.55"></div></div>
+    <div class="card" style="cursor:pointer;border-top-color:#5cb85c" onclick="rxFluxoSaldos()" title="Saldo em caixa (bancos + aplicações) de cada empreendimento numa data. O acumulado do fluxo parte dele."><div class="klbl">Saldo em caixa · posição</div><div class="kval" id="rx-f-saldo">—</div><div class="ksub" id="rx-f-saldo-s">clique para informar</div></div>
     <div class="card gold" style="cursor:pointer" onclick="rxFluxoDetalhe('VENC','R')" title="Parcelas de clientes vencidas e não pagas: ficam fora do fluxo (não dá para contar com elas). Clique para ver quais são."><div class="klbl">Vencidas a receber · potencial</div><div class="kval" id="rx-f-venc">—</div><div class="ksub" id="rx-f-venc-s">fora do fluxo · clique para ver</div></div>
   </div>
   <div class="rx-emps" id="rx-f-emps"></div>
@@ -5612,8 +5613,60 @@ function rxFluxoSalvarGrade() {
   rxSalvarFluxo(ops, 'Saídas previstas salvas');
 }
 /** Empréstimos: lista + formulário que gera o cronograma (liberação, carência com juros, amortização SAC ou Price). */
+/** Último saldo informado de cada empreendimento (no recorte atual). */
+function rxFluxoSaldosAtuais() {
+  const ult = {};
+  rxFluxoMVisiveis().filter(x => x.tipo === 'saldo').forEach(x => {
+    const k = x.empreendimento || 'Geral', data = /^\d{4}-\d{2}-\d{2}$/.test(x.categoria) ? x.categoria : x.mes + '-01';
+    if (!ult[k] || data + (x.criado_em || '') > ult[k].data + (ult[k].criado_em || '')) ult[k] = { empreendimento: x.empreendimento || '', valor: x.valor, mes: data.slice(0, 7), data, criado_em: x.criado_em, quem: x.quem };
+  });
+  return Object.values(ult);
+}
+function rxFluxoSaldos() {
+  const obras = [...new Set(RX.rows.map(r => r.obra).filter(o => o && o !== '—'))];
+  const ordem = rxEmpsOrdenados ? rxEmpsOrdenados().map(e => e.empreendimento) : [];
+  obras.sort((a, b) => ((ordem.indexOf(a) + 1) || 99) - ((ordem.indexOf(b) + 1) || 99) || a.localeCompare(b));
+  const lista = obras.concat(['']);
+  const ult = {}; (RX.fluxoM || []).filter(x => x.tipo === 'saldo').forEach(x => { const k = x.empreendimento || '';
+    const data = /^\d{4}-\d{2}-\d{2}$/.test(x.categoria) ? x.categoria : x.mes + '-01';
+    (ult[k] = ult[k] || []).push({ data, valor: x.valor, quem: x.quem, id: x.id }); });
+  Object.values(ult).forEach(a => a.sort((p, q) => q.data.localeCompare(p.data)));
+  const hoje = rxIso(new Date());
+  const lin = lista.map((o, i) => { const u = (ult[o] || [])[0];
+    return `<tr><td><b>${o ? rxEsc(o) : 'Geral (empresa / sem empreendimento)'}</b>${u ? `<div style="font-size:10px;color:var(--t3)">último: ${rxFmtFull(u.valor)} em ${u.data.split('-').reverse().join('/')}${u.quem ? ' · ' + rxEsc(u.quem) : ''}</div>` : ''}</td>
+      <td><input type="number" step="0.01" class="rx-in" id="rx-sd-v-${i}" placeholder="R$" value="${u ? u.valor : ''}" style="width:150px;text-align:right"></td>
+      <td><input type="date" class="rx-in" id="rx-sd-d-${i}" value="${hoje}"></td>
+      <td>${(ult[o] || []).length > 1 ? `<span style="font-size:10px;color:var(--t3)">${ult[o].length} posições</span>` : ''}</td></tr>`; }).join('');
+  rxPopup(`<h3 style="margin:0 0 4px">Saldo em caixa por empreendimento</h3>
+    <div class="sub" style="margin-bottom:10px">Informe o saldo de bancos + aplicações de cada empreendimento na data. O acumulado do fluxo de caixa passa a partir dele:
+      tudo que já entrou e saiu até a data está dentro do saldo, e o que ainda está em aberto no mês continua contando. Cada atualização fica guardada (histórico).</div>
+    <div class="tw"><table><thead><tr><th>Empreendimento</th><th>Saldo (R$)</th><th>Posição em</th><th></th></tr></thead><tbody>${lin}</tbody></table></div>
+    <div style="display:flex;gap:8px;margin-top:10px;align-items:center"><button class="mf active" onclick="rxFluxoSaldosSalvar(${lista.length})">Salvar saldos</button>
+      <span style="font-size:11px;color:var(--t3)">Só grava as linhas em que o valor ou a data mudaram. Saldo negativo (conta garantida) com sinal de menos.</span></div>
+    <script type="application/json" id="rx-sd-lista">${JSON.stringify(lista).replace(/</g, '\\u003c')}<\/script>`);
+}
+async function rxFluxoSaldosSalvar(n) {
+  const lista = JSON.parse(document.getElementById('rx-sd-lista').textContent);
+  const ult = {}; rxFluxoSaldosTodos().forEach(x => ult[x.empreendimento] = x);
+  const ops = [];
+  for (let i = 0; i < n; i++) {
+    const v = document.getElementById('rx-sd-v-' + i).value, d = document.getElementById('rx-sd-d-' + i).value;
+    if (v === '' || !/^\d{4}-\d{2}-\d{2}$/.test(d)) continue;
+    const o = lista[i], u = ult[o];
+    if (u && Math.abs(u.valor - +v) < 0.005 && u.data === d) continue;
+    ops.push({ op: 'add', tipo: 'saldo', mes: d.slice(0, 7), empreendimento: o, categoria: d, descricao: 'saldo em caixa · posição em ' + d.split('-').reverse().join('/'), valor: +v });
+  }
+  await rxSalvarFluxo(ops, `${ops.length} saldo(s) gravado(s)`);
+  if (ops.length) rxModalFechar();
+}
+function rxFluxoSaldosTodos() {
+  const ult = {}; (RX.fluxoM || []).filter(x => x.tipo === 'saldo').forEach(x => { const k = x.empreendimento || '';
+    const data = /^\d{4}-\d{2}-\d{2}$/.test(x.categoria) ? x.categoria : x.mes + '-01';
+    if (!ult[k] || data > ult[k].data) ult[k] = { empreendimento: k, valor: x.valor, data }; });
+  return Object.values(ult);
+}
 function rxFluxoEmprestimos() {
-  const gr = {}; (RX.fluxoM || []).filter(x => x.tipo !== 'saida').forEach(x => { (gr[x.grupo || x.id] = gr[x.grupo || x.id] || []).push(x); });
+  const gr = {}; (RX.fluxoM || []).filter(x => x.tipo === 'emprestimo_entrada' || x.tipo === 'emprestimo_pagamento').forEach(x => { (gr[x.grupo || x.id] = gr[x.grupo || x.id] || []).push(x); });
   const linhas = Object.entries(gr).map(([g, a]) => {
     const ent = a.filter(x => x.tipo === 'emprestimo_entrada'), pg = a.filter(x => x.tipo === 'emprestimo_pagamento');
     const ms = a.map(x => x.mes).sort();
@@ -5717,28 +5770,32 @@ function rxRenderFluxo() {
   const idx = Object.fromEntries(meses.map((m, i) => [m, i]));
   const z = () => meses.map(() => 0);
   const er = z(), sr = z(), ep = z(), sp = z(), em = z();
+  const porObra = {}; const po = o => porObra[o || 'Geral'] = porObra[o || 'Geral'] || { liq: z(), real: z(), em: z() };
   const vencidas = [];   // parcelas de clientes vencidas e não pagas: potencial, fora do fluxo
   rows.forEach(r => {
     if (r.s !== 'B' && r.t === 'R' && r.d < hoje) { vencidas.push({ r, v: rxConv(r.vc ?? r.v, hoje) }); return; }
     if (r.s === 'B') {
       const i = idx[r.d.slice(0, 7)]; if (i === undefined || r.d > hoje) return;
       (r.t === 'R' ? er : sr)[i] += rxConv(r.v, r.d);
+      { const q = po(r.obra), v = rxConv(r.v, r.d) * (r.t === 'R' ? 1 : -1); q.liq[i] += v; q.real[i] += v; }
       (linhasMes[r.d.slice(0, 7)] = linhasMes[r.d.slice(0, 7)] || []).push({ r, v: rxConv(r.v, r.d) });
     } else {
       const m = r.d < iniMesHoje ? mesHoje : r.d.slice(0, 7);   // vencidos em aberto entram no mês atual
       const i = idx[m]; if (i === undefined) return;
       const vAb = rxConv(r.vc ?? r.v, r.d < iniMesHoje ? hoje : r.d);   // parcela em aberto: valor corrigido até hoje
       (r.t === 'R' ? ep : sp)[i] += vAb;
+      po(r.obra).liq[i] += vAb * (r.t === 'R' ? 1 : -1);
       (linhasMes[m] = linhasMes[m] || []).push({ r, v: vAb });
     }
   });
   // planejado: saídas lançadas mês a mês e empréstimos (linha própria)
   rxFluxoMVisiveis().forEach(x => {
+    if (x.tipo === 'saldo') return;
     const i = idx[x.mes]; if (i === undefined) return;
     const real = x.mes < mesHoje;   // mês passado: entra no realizado
     const r = { t: x.tipo === 'saida' ? 'P' : 'E', obra: x.empreendimento || 'Geral', cp: x.tipo === 'saida' ? `${x.categoria}${x.descricao && x.descricao !== 'planejado' ? ' · ' + x.descricao : ''}` : (x.descricao || 'Empréstimo'), d: x.mes + '-01', doc: 'planejado', s: '' };
-    if (x.tipo === 'saida') (real ? sr : sp)[i] += x.valor;
-    else { const v = x.tipo === 'emprestimo_entrada' ? x.valor : -x.valor; em[i] += v; r.ent = x.tipo === 'emprestimo_entrada'; }
+    if (x.tipo === 'saida') { (real ? sr : sp)[i] += x.valor; const q = po(x.empreendimento); q.liq[i] -= x.valor; if (real) q.real[i] -= x.valor; }
+    else { const v = x.tipo === 'emprestimo_entrada' ? x.valor : -x.valor; em[i] += v; po(x.empreendimento).em[i] += v; r.ent = x.tipo === 'emprestimo_entrada'; }
     (linhasMes[x.mes] = linhasMes[x.mes] || []).push({ r, v: x.tipo === 'emprestimo_pagamento' ? -x.valor : x.valor });
   });
   RX.fluxoLinhas = linhasMes; RX.fluxoVencidas = vencidas;
@@ -5746,6 +5803,21 @@ function rxRenderFluxo() {
   const liq = meses.map((_, i) => ent[i] - sai[i]);
   let ac = 0; const acum = liq.map(x => ac += x);
   let ac2 = 0; const acumE = liq.map((x, i) => ac2 += x + em[i]);
+  // saldo em caixa informado: o acumulado de cada empreendimento passa a partir dele no mês da posição
+  // (o que já foi realizado até a data está dentro do saldo; o que está em aberto no mês continua contando)
+  const saldos = rxFluxoSaldosAtuais(); let saldoTot = 0; const datasSaldo = new Set();
+  saldos.forEach(sd => {
+    saldoTot += sd.valor; datasSaldo.add(sd.data);
+    let iM = idx[sd.mes]; if (iM === undefined) { if (sd.mes < meses[0]) iM = 0; else return; }
+    const q = porObra[sd.empreendimento || 'Geral'] || { liq: z(), real: z(), em: z() };
+    const antes = q.liq.slice(0, iM).reduce((a, v) => a + v, 0), antesE = antes + q.em.slice(0, iM).reduce((a, v) => a + v, 0);
+    const off = sd.valor - antes - q.real[iM], offE = sd.valor - antesE - q.real[iM];
+    for (let i = iM; i < N; i++) { acum[i] += off; acumE[i] += offE; }
+  });
+  document.getElementById('rx-f-saldo').textContent = saldos.length ? rxFmt(saldoTot) : '—';
+  document.getElementById('rx-f-saldo-s').innerHTML = saldos.length
+    ? `${saldos.length} saldo(s) · posição ${[...datasSaldo].sort().map(d => d.split('-').reverse().join('/')).join(', ')}<br><span style="color:var(--t3)">clique para atualizar</span>`
+    : 'não informado · o acumulado parte de zero<br><span style="color:var(--t3)">clique para informar</span>';
   const vTot = vencidas.reduce((a, x) => a + x.v, 0);
   document.getElementById('rx-f-venc').textContent = rxFmt(vTot);
   document.getElementById('rx-f-venc-s').textContent = `${vencidas.length} parcela(s) · fora do fluxo · clique para ver`;

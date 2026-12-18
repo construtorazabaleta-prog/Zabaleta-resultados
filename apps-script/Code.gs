@@ -852,7 +852,7 @@ function moverChavesTowerMar2029() {
 /** Lançamentos do fluxo planejado. ops: [{op:'add', mes, tipo, empreendimento, categoria, descricao, valor, grupo}
  *  | {op:'upd', id, campos} | {op:'del', id} | {op:'delGrupo', grupo}] (grupo = um empréstimo e as parcelas dele). */
 function editarFluxo_(ops, quem) {
-  const t = tabela_(ABA.fluxo, FLUXO_COLS); const agora = new Date().toISOString(); const tipos = ['saida', 'emprestimo_entrada', 'emprestimo_pagamento'];
+  const t = tabela_(ABA.fluxo, FLUXO_COLS); const agora = new Date().toISOString(); const tipos = ['saida', 'emprestimo_entrada', 'emprestimo_pagamento', 'saldo'];
   let n = 0; const ids = [];
   ops.forEach((o, k) => {
     if (o.op === 'add') {
