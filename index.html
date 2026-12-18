@@ -5669,14 +5669,19 @@ function rxFluxoEmprestimos() {
   const gr = {}; (RX.fluxoM || []).filter(x => x.tipo === 'emprestimo_entrada' || x.tipo === 'emprestimo_pagamento').forEach(x => { (gr[x.grupo || x.id] = gr[x.grupo || x.id] || []).push(x); });
   const linhas = Object.entries(gr).map(([g, a]) => {
     const ent = a.filter(x => x.tipo === 'emprestimo_entrada'), pg = a.filter(x => x.tipo === 'emprestimo_pagamento');
-    const ms = a.map(x => x.mes).sort();
-    return `<tr><td><b style="color:var(--t)">${rxEsc((a[0].descricao || '').split(' · ')[0] || 'Empréstimo')}</b><div style="font-size:11px;color:var(--t3)">${rxEsc(a[0].empreendimento || 'Geral')}</div></td>
+    const ms = a.map(x => x.mes).sort(), c = rxEmpCronograma(a), hoje = rxIso(new Date()).slice(0, 7);
+    const atual = c.linhas.filter(l => l.mes <= hoje).pop(), prox = c.linhas.find(l => l.mes > hoje && l.parcela > 0) || c.linhas.find(l => l.mes === hoje && l.parcela > 0);
+    return `<tr><td><b style="color:var(--t)">${rxEsc((a[0].descricao || '').split(' · ')[0] || 'Empréstimo')}</b><div style="font-size:11px;color:var(--t3)">${rxEsc(a[0].empreendimento || 'Geral')} · ${rxEsc((a[0].descricao || '').split(' · ')[1] || '')}</div></td>
       <td class="r up">${rxFmtFull(ent.reduce((s, x) => s + x.valor, 0))}</td><td class="r dn">${rxFmtFull(pg.reduce((s, x) => s + x.valor, 0))}</td>
-      <td>${rxMesLbl(ms[0])} → ${rxMesLbl(ms[ms.length - 1])}</td><td><button class="mf" onclick="if(confirm('Excluir este empréstimo e todo o cronograma dele?')) rxSalvarFluxo([{op:'delGrupo', grupo:'${rxEsc(g)}'}], 'Empréstimo excluído')">✕ Excluir</button></td></tr>`;
+      <td class="r">${rxFmtFull(c.juros)}</td><td class="r">${rxFmtFull(atual ? atual.saldo : 0)}</td>
+      <td>${prox ? `${rxMesLbl(prox.mes)}: ${rxFmtFull(prox.parcela)}` : '—'}</td>
+      <td>${rxMesLbl(ms[0])} → ${rxMesLbl(ms[ms.length - 1])}</td>
+      <td style="white-space:nowrap"><button class="mf active" onclick="rxEmpVerCronograma('${rxEsc(g)}')">Cronograma</button>
+        <button class="mf" onclick="if(confirm('Excluir este empréstimo e todo o cronograma dele?')) rxSalvarFluxo([{op:'delGrupo', grupo:'${rxEsc(g)}'}], 'Empréstimo excluído')">✕ Excluir</button></td></tr>`;
   }).join('');
   const mh = rxIso(new Date()).slice(0, 7);
-  document.getElementById('rx-fp-emp').innerHTML = `<div class="tw"><table><thead><tr><th>Empréstimo</th><th style="text-align:right">Entra (captação)</th><th style="text-align:right">Sai (amort. + juros)</th><th>Período</th><th></th></tr></thead>
-    <tbody>${linhas || '<tr><td colspan="5" style="color:var(--t3)">Nenhum empréstimo lançado.</td></tr>'}</tbody></table></div>
+  document.getElementById('rx-fp-emp').innerHTML = `<div class="tw"><table><thead><tr><th>Empréstimo</th><th style="text-align:right">Entra (captação)</th><th style="text-align:right">Sai (amort. + juros)</th><th style="text-align:right">Juros totais</th><th style="text-align:right">Saldo devedor hoje</th><th>Próxima parcela</th><th>Período</th><th></th></tr></thead>
+    <tbody>${linhas || '<tr><td colspan="8" style="color:var(--t3)">Nenhum empréstimo lançado.</td></tr>'}</tbody></table></div>
     <div style="margin-top:12px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:11px;color:var(--t2)">
       <input class="rx-in" id="rx-fe-nome" placeholder="Banco / descrição" style="width:150px">
       valor <input type="number" class="rx-in" id="rx-fe-valor" placeholder="R$" style="width:110px">
@@ -5688,6 +5693,32 @@ function rxFluxoEmprestimos() {
       <select class="rx-in" id="rx-fe-sis"><option value="SAC">SAC</option><option value="PRICE">Price</option></select>
       <button class="mf active" onclick="rxFluxoNovoEmp()">+ Gerar empréstimo</button></div>
     <div style="font-size:11px;color:var(--t3);margin-top:6px">Lança para: ${RX.fluxoObra ? rxEsc(RX.fluxoObra) : 'Geral'} (empreendimento escolhido acima).</div>`;
+}
+/** Cronograma de um empréstimo a partir dos lançamentos gravados: juros = saldo devedor × taxa; amortização = parcela − juros. */
+function rxEmpCronograma(a) {
+  const m = String(a[0].descricao || '').match(/([\d.,]+)% a\.m\./), i = m ? Number(m[1].replace(',', '.')) / 100 : 0;
+  const porMes = {}; a.forEach(x => { const o = porMes[x.mes] = porMes[x.mes] || { lib: 0, pg: 0, desc: [] }; if (x.tipo === 'emprestimo_entrada') o.lib += x.valor; else o.pg += x.valor;
+    const d = String(x.descricao || '').split(' · ').slice(2).join(' · '); if (d) o.desc.push(d); });
+  let saldo = 0, juros = 0, amort = 0; const linhas = [];
+  Object.keys(porMes).sort().forEach(mes => { const o = porMes[mes];
+    const j = Math.min(o.pg, saldo * i), am = Math.max(0, o.pg - j);   // a parcela paga primeiro os juros do saldo do mês
+    saldo = Math.max(0, saldo - am) + o.lib; juros += j; amort += am;
+    linhas.push({ mes, lib: o.lib, juros: j, amort: am, parcela: o.pg, saldo: saldo < 0.01 ? 0 : saldo, desc: o.desc.join(' · ') }); });
+  return { taxa: i, linhas, juros, amort, lib: linhas.reduce((s, l) => s + l.lib, 0) };
+}
+function rxEmpVerCronograma(g) {
+  const a = (RX.fluxoM || []).filter(x => (x.grupo || x.id) === g && (x.tipo === 'emprestimo_entrada' || x.tipo === 'emprestimo_pagamento'));
+  if (!a.length) return;
+  const c = rxEmpCronograma(a), hoje = rxIso(new Date()).slice(0, 7), nome = (a[0].descricao || '').split(' · ')[0] || 'Empréstimo';
+  const lin = c.linhas.map(l => `<tr${l.mes === hoje ? ' style="background:rgba(201,148,58,.12)"' : ''}><td>${rxMesLbl(l.mes)}</td><td style="font-size:11px;color:var(--t3)">${rxEsc(l.desc)}</td>
+    <td class="r up">${l.lib ? rxFmtFull(l.lib) : '—'}</td><td class="r">${l.juros ? rxFmtFull(l.juros) : '—'}</td><td class="r">${l.amort ? rxFmtFull(l.amort) : '—'}</td>
+    <td class="r dn">${l.parcela ? rxFmtFull(l.parcela) : '—'}</td><td class="r"><b>${rxFmtFull(l.saldo)}</b></td></tr>`).join('');
+  rxPopup(`<div class="drawer-title" style="margin-bottom:4px">Cronograma · ${rxEsc(nome)}</div>
+    <div style="font-size:12px;color:var(--t2);margin-bottom:10px">${rxEsc(a[0].empreendimento || 'Geral')} · ${rxEsc((a[0].descricao || '').split(' · ')[1] || '')}
+      · captado <b style="color:var(--t)">${rxFmtFull(c.lib)}</b> · juros <b style="color:var(--t)">${rxFmtFull(c.juros)}</b> · amortizado <b style="color:var(--t)">${rxFmtFull(c.amort)}</b></div>
+    <div class="tw" style="max-height:62vh;overflow-y:auto"><table><thead><tr><th>Mês</th><th></th><th style="text-align:right">Liberação</th><th style="text-align:right">Juros</th><th style="text-align:right">Amortização</th><th style="text-align:right">Parcela paga</th><th style="text-align:right">Saldo devedor</th></tr></thead>
+    <tbody>${lin}</tbody><tfoot><tr><td colspan="2"><b>Total</b></td><td class="r"><b>${rxFmtFull(c.lib)}</b></td><td class="r"><b>${rxFmtFull(c.juros)}</b></td><td class="r"><b>${rxFmtFull(c.amort)}</b></td><td class="r"><b>${rxFmtFull(c.juros + c.amort)}</b></td><td></td></tr></tfoot></table></div>
+    <div style="font-size:11px;color:var(--t3);margin-top:8px">Juros calculados sobre o saldo devedor do mês; o resto da parcela é amortização. Mês atual destacado.</div>`);
 }
 function rxFluxoNovoEmp() {
   const g = id => document.getElementById(id).value;
