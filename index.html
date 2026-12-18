@@ -5745,6 +5745,9 @@ function rxFluxoDetalhe(mes, tipo) {
     <tbody>${linhas || `<tr><td colspan="7" style="color:var(--t3)">Nada neste mês.</td></tr>`}</tbody></table></div>
     ${ent ? '<div style="font-size:11px;color:var(--t3);margin-top:8px">Clique numa linha para abrir a unidade.</div>' : ''}`);
 }
+const RX_RET = 0.04;   // RET do patrimônio de afetação
+function rxRetAtivo() { try { return localStorage.getItem('rx-ret') !== '0'; } catch (e) { return true; } }
+function rxRetAlternar() { try { localStorage.setItem('rx-ret', rxRetAtivo() ? '0' : '1'); } catch (e) {} rxRenderFluxo(); }
 function rxRenderFluxo() {
   const obras = [...new Set(rxFiltradas().map(r => r.obra).filter(o => o && o !== '—'))];
   const ordem = rxEmpsOrdenados ? rxEmpsOrdenados().map(e => e.empreendimento) : [];
@@ -5764,27 +5767,28 @@ function rxRenderFluxo() {
   document.getElementById('rx-f-per').innerHTML = '<span style="font-size:11px;color:var(--t3);align-self:center">Realizado:</span>'
     + [6, 12, 24, 36].map(v => btn('fluxoPassado', v, v + 'm')).join('')
     + '<span style="font-size:11px;color:var(--t3);align-self:center;margin-left:12px">Previsto:</span>'
-    + [12, 24, 36, 60].map(v => btn('fluxoFuturo', v, v + 'm')).join('') + btn('fluxoFuturo', 0, 'Tudo');
+    + [12, 24, 36, 60].map(v => btn('fluxoFuturo', v, v + 'm')).join('') + btn('fluxoFuturo', 0, 'Tudo')
+    + `<button class="mf${rxRetAtivo() ? ' active' : ''}" style="margin-left:12px" onclick="rxRetAlternar()" title="Saída automática de RET: ${(RX_RET * 100).toLocaleString('pt-BR')}% sobre as entradas de clientes do mês anterior, a partir do mês atual. Não lance RET também na grade de saídas (categoria Impostos), senão conta duas vezes.">RET ${(RX_RET * 100).toLocaleString('pt-BR')}% automático: ${rxRetAtivo() ? 'ligado' : 'desligado'}</button>`;
   const N = P + F;
   const meses = Array.from({length: N}, (_, i) => rxAddMes(mesHoje, i - P));
   const idx = Object.fromEntries(meses.map((m, i) => [m, i]));
   const z = () => meses.map(() => 0);
   const er = z(), sr = z(), ep = z(), sp = z(), em = z();
-  const porObra = {}; const po = o => porObra[o || 'Geral'] = porObra[o || 'Geral'] || { liq: z(), real: z(), em: z() };
+  const porObra = {}; const po = o => porObra[o || 'Geral'] = porObra[o || 'Geral'] || { liq: z(), real: z(), em: z(), ent: z() };
   const vencidas = [];   // parcelas de clientes vencidas e não pagas: potencial, fora do fluxo
   rows.forEach(r => {
     if (r.s !== 'B' && r.t === 'R' && r.d < hoje) { vencidas.push({ r, v: rxConv(r.vc ?? r.v, hoje) }); return; }
     if (r.s === 'B') {
       const i = idx[r.d.slice(0, 7)]; if (i === undefined || r.d > hoje) return;
       (r.t === 'R' ? er : sr)[i] += rxConv(r.v, r.d);
-      { const q = po(r.obra), v = rxConv(r.v, r.d) * (r.t === 'R' ? 1 : -1); q.liq[i] += v; q.real[i] += v; }
+      { const q = po(r.obra), v = rxConv(r.v, r.d) * (r.t === 'R' ? 1 : -1); q.liq[i] += v; q.real[i] += v; if (r.t === 'R') q.ent[i] += v; }
       (linhasMes[r.d.slice(0, 7)] = linhasMes[r.d.slice(0, 7)] || []).push({ r, v: rxConv(r.v, r.d) });
     } else {
       const m = r.d < iniMesHoje ? mesHoje : r.d.slice(0, 7);   // vencidos em aberto entram no mês atual
       const i = idx[m]; if (i === undefined) return;
       const vAb = rxConv(r.vc ?? r.v, r.d < iniMesHoje ? hoje : r.d);   // parcela em aberto: valor corrigido até hoje
       (r.t === 'R' ? ep : sp)[i] += vAb;
-      po(r.obra).liq[i] += vAb * (r.t === 'R' ? 1 : -1);
+      po(r.obra).liq[i] += vAb * (r.t === 'R' ? 1 : -1); if (r.t === 'R') po(r.obra).ent[i] += vAb;
       (linhasMes[m] = linhasMes[m] || []).push({ r, v: vAb });
     }
   });
@@ -5799,6 +5803,15 @@ function rxRenderFluxo() {
     (linhasMes[x.mes] = linhasMes[x.mes] || []).push({ r, v: x.tipo === 'emprestimo_pagamento' ? -x.valor : x.valor });
   });
   RX.fluxoLinhas = linhasMes; RX.fluxoVencidas = vencidas;
+  // RET (patrimônio de afetação): 4% sobre a receita de clientes do mês anterior, pago no mês seguinte.
+  // Entra do mês atual em diante; nos meses passados vale o que foi pago de fato.
+  if (rxRetAtivo()) for (let i = Math.max(P, 1); i < N; i++) {
+    Object.entries(porObra).forEach(([o, q]) => {
+      const base = q.ent[i - 1]; if (!(base > 0)) return;
+      const v = base * RX_RET; sp[i] += v; q.liq[i] -= v;
+      (linhasMes[meses[i]] = linhasMes[meses[i]] || []).push({ r: { t: 'P', obra: o, cp: `RET ${(RX_RET * 100).toLocaleString('pt-BR')}% s/ receita de ${rxMesLbl(meses[i - 1])} (${rxFmt(base)})`, d: meses[i] + '-01', doc: 'RET automático', s: '' }, v });
+    });
+  }
   const ent = meses.map((_, i) => er[i] + ep[i]), sai = meses.map((_, i) => sr[i] + sp[i]);
   const liq = meses.map((_, i) => ent[i] - sai[i]);
   let ac = 0; const acum = liq.map(x => ac += x);
