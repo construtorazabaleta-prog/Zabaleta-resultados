@@ -878,6 +878,48 @@ function editarFluxo_(ops, quem) {
   return { ok: true, n, ids, fluxo: t.dados.map(r => Object.fromEntries(t.cab.map((c, i) => [c, typeof r[i] === 'string' ? r[i].replace(/^'/, '') : r[i]]))) };
 }
 
+/** Confere o contas a receber do Sienge (Bulk /income) contra o que foi importado dos relatórios.
+ *  Só lê: não grava parcelas. Resultado no log e na aba 'conferencia_receber'. */
+function conferirReceberSienge() {
+  const t0 = Date.now(), hoje = iso_(new Date());
+  const ini = new Date(2018, 0, 1), fim = new Date(2034, 11, 31); const MESES = 6;
+  const por = {}, exemplos = []; let nReg = 0, chaves = null, ate = '';
+  for (let d = new Date(ini); d <= fim; d = new Date(d.getFullYear(), d.getMonth() + MESES, 1)) {
+    if (Date.now() - t0 > 320000) { log_('conferência parou por tempo em ' + iso_(d)); break; }
+    const f = new Date(d.getFullYear(), d.getMonth() + MESES, 0);
+    let regs;
+    try { regs = lista_(siengeGet_('/income', { startDate: iso_(d), endDate: iso_(f), selectionType: 'D' }, true)); }
+    catch (e) { log_('income ' + iso_(d) + ': ' + e.message); Utilities.sleep(BULK_INTERVALO_MS); continue; }
+    ate = iso_(f);
+    regs.forEach(reg => {
+      nReg++; if (!chaves) chaves = Object.keys(reg);
+      const saldo = num_(pick_(reg, ['balanceAmount', 'balance'])), corr = num_(pick_(reg, ['correctedBalanceAmount'])) || saldo;
+      if (saldo <= 0.005) return;
+      const obra = String(primeiroDe_(reg, CAMPOS.obraLista, CAMPOS.obraItem) ?? pick_(reg, CAMPOS.obraTopo) ?? '—');
+      const emp = String(pick_(reg, CAMPOS.empresa) ?? '');
+      const venc = iso_(pick_(reg, CAMPOS.vencimento)); const doc = String(pick_(reg, CAMPOS.documento) ?? '');
+      const k = emp + ' | ' + obra;
+      const o = por[k] = por[k] || { emp, obra, n: 0, saldo: 0, corr: 0, vencN: 0, venc: 0, clientes: {}, docs: {}, titulos: {}, min: '9999', max: '' };
+      o.n++; o.saldo += saldo; o.corr += corr; o.clientes[String(pick_(reg, CAMPOS.contraparteR) ?? '')] = 1; o.docs[doc] = (o.docs[doc] || 0) + saldo;
+      o.titulos[String(pick_(reg, CAMPOS.titulo) ?? '')] = 1;
+      if (venc < hoje) { o.vencN++; o.venc += saldo; }
+      if (venc < o.min) o.min = venc; if (venc > o.max) o.max = venc;
+      if (exemplos.length < 3) exemplos.push(JSON.stringify(reg).slice(0, 1500));
+    });
+    Utilities.sleep(BULK_INTERVALO_MS);
+  }
+  const r2 = x => Math.round(x * 100) / 100;
+  const linhas = Object.values(por).sort((a, b) => b.saldo - a.saldo);
+  const out = [['empresa', 'obra / centro de custo', 'parcelas em aberto', 'saldo', 'saldo corrigido', 'vencidas (qtd)', 'vencidas (saldo)', 'clientes', 'títulos', '1º vencimento', 'último vencimento', 'saldo por documento']];
+  linhas.forEach(o => out.push([o.emp, o.obra, o.n, r2(o.saldo), r2(o.corr), o.vencN, r2(o.venc), Object.keys(o.clientes).length, Object.keys(o.titulos).length, o.min, o.max,
+    Object.entries(o.docs).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k || '(sem)'}: ${r2(v)}`).join(' · ').slice(0, 2000)]));
+  const sh = aba_('conferencia_receber'); sh.clear(); sh.getRange(1, 1, out.length, out[0].length).setValues(out);
+  Logger.log('registros lidos: ' + nReg + ' · vencimentos até ' + ate + ' · campos: ' + (chaves || []).join(', '));
+  linhas.forEach(o => Logger.log(`${o.emp} | ${o.obra}: ${o.n} parcelas · saldo ${r2(o.saldo).toLocaleString('pt-BR')} · corrigido ${r2(o.corr).toLocaleString('pt-BR')} · vencidas ${o.vencN} (${r2(o.venc).toLocaleString('pt-BR')}) · ${Object.keys(o.clientes).length} clientes · ${o.min} a ${o.max} · docs ${Object.entries(o.docs).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k, v]) => (k || '-') + ' ' + Math.round(v)).join(', ')}`));
+  exemplos.forEach(e => Logger.log('exemplo: ' + e));
+  log_('Conferência do contas a receber concluída.');
+}
+
 /** Viabilidades: estudos e versões. ops:
  *  {op:'estudo', id (ou 'tmp…' para criar), campos:{nome, empreendimento, endereco, cidade, lat, lng, status, obs}}
  *  {op:'delEstudo', id}  ·  {op:'atual', estudo_id, premissas, resultado, cub}  (grava a versão de trabalho)
