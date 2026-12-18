@@ -880,7 +880,15 @@ function editarFluxo_(ops, quem) {
 
 /** Confere o contas a receber do Sienge (Bulk /income) contra o que foi importado dos relatórios.
  *  Só lê: não grava parcelas. Resultado no log e na aba 'conferencia_receber'. */
+/** Agenda a conferência para amanhã cedo (a cota diária da Bulk Data do Sienge zera de um dia para o outro). */
+function agendarConferencia() {
+  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'conferirReceberSienge').forEach(t => ScriptApp.deleteTrigger(t));
+  const quando = new Date(); quando.setDate(quando.getDate() + 1); quando.setHours(6, 10, 0, 0);
+  ScriptApp.newTrigger('conferirReceberSienge').timeBased().at(quando).create();
+  log_('Conferência do contas a receber agendada para ' + quando.toLocaleString('pt-BR'));
+}
 function conferirReceberSienge() {
+  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'conferirReceberSienge').forEach(t => ScriptApp.deleteTrigger(t));
   const t0 = Date.now(), hoje = iso_(new Date());
   const ini = new Date(2016, 0, 1), fim = new Date(2035, 11, 31); const MESES = Number(prop_('CONF_MESES', 60));   // poucas chamadas: a Bulk Data tem limite apertado
   const por = {}, exemplos = []; let nReg = 0, chaves = null, ate = '';
